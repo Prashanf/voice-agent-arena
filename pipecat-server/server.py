@@ -40,6 +40,7 @@ from pipecat.transports.smallwebrtc.request_handler import (  # noqa: E402
 )
 
 from bot import create_pipecat_bot, update_task_eagerness  # noqa: E402
+from metrics_collector import PipecatTurnTracker  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
 logger = logging.getLogger("pipecat-server")
@@ -87,6 +88,7 @@ class PipecatSessionManager:
     def __init__(self) -> None:
         self.eagerness: int = 3
         self.active_tasks: dict[str, PipelineTask] = {}
+        self.active_trackers: dict[str, PipecatTurnTracker] = {}
         self.bot_futures: dict[str, asyncio.Task[None]] = {}
         self.ws_clients: set[WebSocket] = set()
         self.webrtc_handler = SmallWebRTCRequestHandler()
@@ -108,6 +110,7 @@ class PipecatSessionManager:
                 await task.cancel()
             stopped += 1
         self.active_tasks.clear()
+        self.active_trackers.clear()
 
         for sid, fut in list(self.bot_futures.items()):
             if not fut.done():
@@ -121,6 +124,8 @@ class PipecatSessionManager:
     async def set_eagerness(self, eagerness: int) -> dict[str, Any]:
         self.eagerness = clamp_eagerness(eagerness)
         stop_secs = get_pipecat_stop_secs(self.eagerness)
+        for tracker in list(self.active_trackers.values()):
+            tracker.eagerness = self.eagerness
         for task in list(self.active_tasks.values()):
             with contextlib.suppress(Exception):
                 await update_task_eagerness(task, self.eagerness)
@@ -159,6 +164,9 @@ def _launch_bot_task(session_id: str, transport_config: dict[str, Any], eagernes
     def on_task(task: PipelineTask) -> None:
         manager.active_tasks[session_id] = task
 
+    def on_tracker(tracker: PipecatTurnTracker) -> None:
+        manager.active_trackers[session_id] = tracker
+
     async def runner_coro() -> None:
         try:
             await create_pipecat_bot(
@@ -166,6 +174,7 @@ def _launch_bot_task(session_id: str, transport_config: dict[str, Any], eagernes
                 eagerness=eagerness,
                 emit_event=manager.broadcast,
                 on_task_created=on_task,
+                on_tracker_created=on_tracker,
             )
         except asyncio.CancelledError:
             pass
@@ -174,6 +183,7 @@ def _launch_bot_task(session_id: str, transport_config: dict[str, Any], eagernes
             await manager.broadcast({"event": "error", "data": {"framework": "pipecat", "message": str(exc)}})
         finally:
             manager.active_tasks.pop(session_id, None)
+            manager.active_trackers.pop(session_id, None)
             manager.bot_futures.pop(session_id, None)
 
     manager.bot_futures[session_id] = asyncio.create_task(runner_coro())

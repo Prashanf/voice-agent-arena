@@ -9,9 +9,10 @@ interface UsePipecatOptions {
   eagerness: number;
   onTurnMetrics?: (metrics: TurnMetrics) => void;
   onTranscript?: (msg: TranscriptMessage) => void;
+  onInterruption?: (ms: number) => void;
 }
 
-export function usePipecat({ eagerness, onTurnMetrics, onTranscript }: UsePipecatOptions) {
+export function usePipecat({ eagerness, onTurnMetrics, onTranscript, onInterruption }: UsePipecatOptions) {
   const [status, setStatus] = useState<ConnectionState>('disconnected');
   const [isMuted, setIsMuted] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -26,8 +27,10 @@ export function usePipecat({ eagerness, onTurnMetrics, onTranscript }: UsePipeca
 
   const onTurnMetricsRef = useRef(onTurnMetrics);
   const onTranscriptRef = useRef(onTranscript);
+  const onInterruptionRef = useRef(onInterruption);
   onTurnMetricsRef.current = onTurnMetrics;
   onTranscriptRef.current = onTranscript;
+  onInterruptionRef.current = onInterruption;
 
   const handleWsMessage = useCallback((raw: string) => {
     try {
@@ -68,6 +71,11 @@ export function usePipecat({ eagerness, onTurnMetrics, onTranscript }: UsePipeca
           nextStatus === 'disconnected'
         ) {
           setStatus(nextStatus);
+        }
+      } else if (event === 'interruption') {
+        const ms = Number(data.interruption_ms || 0);
+        if (ms > 0) {
+          onInterruptionRef.current?.(ms);
         }
       } else if (event === 'error') {
         setError(String(data.message || 'Pipecat pipeline error'));

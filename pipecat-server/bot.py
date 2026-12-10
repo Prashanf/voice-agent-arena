@@ -29,19 +29,7 @@ configure_ssl()
 from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3  # noqa: E402
 from pipecat.audio.vad.silero import SileroVADAnalyzer  # noqa: E402
 from pipecat.audio.vad.vad_analyzer import VADParams  # noqa: E402
-from pipecat.frames.frames import (  # noqa: E402
-    BotStartedSpeakingFrame,
-    BotStoppedSpeakingFrame,
-    Frame,
-    InterimTranscriptionFrame,
-    LLMFullResponseEndFrame,
-    LLMFullResponseStartFrame,
-    LLMTextFrame,
-    TranscriptionFrame,
-    UserStartedSpeakingFrame,
-    UserStoppedSpeakingFrame,
-    VADParamsUpdateFrame,
-)
+from pipecat.frames.frames import Frame, VADParamsUpdateFrame  # noqa: E402
 from pipecat.pipeline.pipeline import Pipeline  # noqa: E402
 from pipecat.pipeline.runner import PipelineRunner  # noqa: E402
 from pipecat.pipeline.task import PipelineParams, PipelineTask  # noqa: E402
@@ -50,7 +38,7 @@ from pipecat.processors.aggregators.llm_response_universal import (  # noqa: E40
     LLMContextAggregatorPair,
     LLMUserAggregatorParams,
 )
-from pipecat.processors.frame_processor import FrameDirection, FrameProcessor  # noqa: E402
+from pipecat.processors.frame_processor import FrameProcessor  # noqa: E402
 from pipecat.services.deepgram.flux.tts import DeepgramFluxTTSService  # noqa: E402
 from pipecat.services.deepgram.flux.tts_base import DeepgramFluxTTSSettings  # noqa: E402
 from pipecat.services.deepgram.stt import DeepgramSTTService, DeepgramSTTSettings  # noqa: E402
@@ -60,84 +48,11 @@ from pipecat.turns.user_start import VADUserTurnStartStrategy  # noqa: E402
 from pipecat.turns.user_stop import TurnAnalyzerUserTurnStopStrategy  # noqa: E402
 from pipecat.turns.user_turn_strategies import UserTurnStrategies  # noqa: E402
 
+from metrics_collector import PipecatTurnTracker, create_stage_collectors  # noqa: E402
+
 logger = logging.getLogger("pipecat-bot")
 
 EventCallback = Callable[[dict[str, Any]], Awaitable[None]]
-
-
-class TranscriptEventProcessor(FrameProcessor):
-    """Lightweight frame observer that forwards transcript & status events to the server."""
-
-    def __init__(self, emit_event: Optional[EventCallback] = None) -> None:
-        super().__init__()
-        self._emit_event = emit_event
-        self._assistant_buffer: list[str] = []
-
-    async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
-        await super().process_frame(frame, direction)
-
-        if self._emit_event is not None:
-            now = time.time()
-            if isinstance(frame, UserStartedSpeakingFrame):
-                await self._emit_event({"event": "status", "data": {"status": "listening", "framework": "pipecat"}})
-            elif isinstance(frame, UserStoppedSpeakingFrame):
-                await self._emit_event({"event": "status", "data": {"status": "thinking", "framework": "pipecat"}})
-            elif isinstance(frame, InterimTranscriptionFrame) and frame.text.strip():
-                await self._emit_event({
-                    "event": "transcript",
-                    "data": {
-                        "speaker": "user",
-                        "text": frame.text,
-                        "is_final": False,
-                        "timestamp": now,
-                        "framework": "pipecat",
-                    },
-                })
-            elif isinstance(frame, TranscriptionFrame) and frame.text.strip():
-                await self._emit_event({
-                    "event": "transcript",
-                    "data": {
-                        "speaker": "user",
-                        "text": frame.text,
-                        "is_final": True,
-                        "timestamp": now,
-                        "framework": "pipecat",
-                    },
-                })
-            elif isinstance(frame, LLMFullResponseStartFrame):
-                self._assistant_buffer.clear()
-            elif isinstance(frame, LLMTextFrame) and frame.text:
-                self._assistant_buffer.append(frame.text)
-                await self._emit_event({
-                    "event": "transcript",
-                    "data": {
-                        "speaker": "assistant",
-                        "text": "".join(self._assistant_buffer),
-                        "is_final": False,
-                        "timestamp": now,
-                        "framework": "pipecat",
-                    },
-                })
-            elif isinstance(frame, LLMFullResponseEndFrame):
-                full_text = "".join(self._assistant_buffer).strip()
-                if full_text:
-                    await self._emit_event({
-                        "event": "transcript",
-                        "data": {
-                            "speaker": "assistant",
-                            "text": full_text,
-                            "is_final": True,
-                            "timestamp": now,
-                            "framework": "pipecat",
-                        },
-                    })
-                self._assistant_buffer.clear()
-            elif isinstance(frame, BotStartedSpeakingFrame):
-                await self._emit_event({"event": "status", "data": {"status": "speaking", "framework": "pipecat"}})
-            elif isinstance(frame, BotStoppedSpeakingFrame):
-                await self._emit_event({"event": "status", "data": {"status": "connected", "framework": "pipecat"}})
-
-        await self.push_frame(frame, direction)
 
 
 def build_transport(transport_config: dict[str, Any]) -> BaseTransport:
@@ -183,7 +98,7 @@ async def create_pipecat_bot(
     eagerness: int = 3,
     emit_event: Optional[EventCallback] = None,
     on_task_created: Optional[Callable[[PipelineTask], None]] = None,
-    extra_processors: Optional[dict[str, FrameProcessor]] = None,
+    on_tracker_created: Optional[Callable[[PipecatTurnTracker], None]] = None,
 ) -> None:
     """Create and run the Pipecat voice pipeline."""
     eagerness = clamp_eagerness(eagerness)
@@ -239,27 +154,29 @@ async def create_pipecat_bot(
         ),
     )
 
-    transcript_observer = TranscriptEventProcessor(emit_event=emit_event)
-    procs = extra_processors or {}
+    tracker, procs = create_stage_collectors(
+        callback=emit_event,
+        eagerness=eagerness,
+        llm_model=llm_model,
+        tts_model=DEFAULT_TTS_MODEL,
+    )
+    if on_tracker_created is not None:
+        on_tracker_created(tracker)
 
-    stages: list[FrameProcessor] = [transport.input()]
-    if "pre_stt" in procs:
-        stages.append(procs["pre_stt"])
-    stages.append(stt)
-    if "post_stt" in procs:
-        stages.append(procs["post_stt"])
-    stages.append(context_aggregator.user())
-    if "post_turn" in procs:
-        stages.append(procs["post_turn"])
-    stages.append(llm)
-    if "post_llm" in procs:
-        stages.append(procs["post_llm"])
-    stages.append(tts)
-    stages.append(transcript_observer)
-    if "post_tts" in procs:
-        stages.append(procs["post_tts"])
-    stages.append(transport.output())
-    stages.append(context_aggregator.assistant())
+    stages: list[FrameProcessor] = [
+        transport.input(),
+        procs["pre_stt"],
+        stt,
+        procs["post_stt"],
+        context_aggregator.user(),
+        procs["post_turn"],
+        llm,
+        procs["post_llm"],
+        tts,
+        procs["post_tts"],
+        transport.output(),
+        context_aggregator.assistant(),
+    ]
 
     pipeline = Pipeline(stages)
     task = PipelineTask(

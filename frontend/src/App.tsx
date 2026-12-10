@@ -1,13 +1,22 @@
 import { useCallback, useState } from 'react';
+import { MetricsPanel } from './components/MetricsPanel';
 import { VoiceAgent } from './components/VoiceAgent';
+import { useMetrics } from './hooks/useMetrics';
 import { usePipecat } from './hooks/usePipecat';
-import type { Framework, TranscriptMessage, TurnMetrics } from './types/metrics';
+import type { Framework, TranscriptMessage } from './types/metrics';
 
 export function App() {
   const [framework] = useState<Framework>('pipecat');
   const [eagerness] = useState<number>(3);
-  const [metrics, setMetrics] = useState<TurnMetrics[]>([]);
   const [transcript, setTranscript] = useState<TranscriptMessage[]>([]);
+
+  const {
+    pipecatTurns,
+    pipecatSummary,
+    lastInterruptionMs,
+    recordTurn,
+    recordInterruption,
+  } = useMetrics();
 
   const handleTranscript = useCallback((msg: TranscriptMessage) => {
     setTranscript((prev) => {
@@ -32,15 +41,14 @@ export function App() {
     });
   }, []);
 
-  const handleTurnMetrics = useCallback((turn: TurnMetrics) => {
-    setMetrics((prev) => [...prev, turn]);
-  }, []);
-
   const pipecat = usePipecat({
     eagerness,
-    onTurnMetrics: handleTurnMetrics,
+    onTurnMetrics: recordTurn,
     onTranscript: handleTranscript,
+    onInterruption: (ms) => recordInterruption('pipecat', ms),
   });
+
+  const latestTurn = pipecatTurns.length > 0 ? pipecatTurns[pipecatTurns.length - 1] : null;
 
   return (
     <div data-framework={framework} className="min-h-screen bg-gray-950 text-gray-100">
@@ -55,23 +63,32 @@ export function App() {
             </p>
           </div>
           <span className="rounded-full border border-blue-500/40 bg-blue-500/10 px-3 py-1 text-xs font-medium text-blue-300">
-            Turns recorded: {metrics.length}
+            Turns recorded: {pipecatTurns.length}
           </span>
         </div>
       </header>
 
       <main className="mx-auto max-w-6xl p-6">
-        <VoiceAgent
-          framework={framework}
-          status={pipecat.status}
-          isMuted={pipecat.isMuted}
-          error={pipecat.error}
-          transcript={transcript}
-          onConnect={() => void pipecat.connect()}
-          onDisconnect={() => void pipecat.disconnect()}
-          onToggleMute={pipecat.toggleMute}
-          onClearTranscript={() => setTranscript([])}
-        />
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <VoiceAgent
+            framework={framework}
+            status={pipecat.status}
+            isMuted={pipecat.isMuted}
+            error={pipecat.error}
+            transcript={transcript}
+            onConnect={() => void pipecat.connect()}
+            onDisconnect={() => void pipecat.disconnect()}
+            onToggleMute={pipecat.toggleMute}
+            onClearTranscript={() => setTranscript([])}
+          />
+          <MetricsPanel
+            framework={framework}
+            latestTurn={latestTurn}
+            liveStages={pipecat.liveStages}
+            summary={pipecatSummary}
+            lastInterruptionMs={lastInterruptionMs.pipecat}
+          />
+        </div>
       </main>
     </div>
   );
