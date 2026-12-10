@@ -30,7 +30,18 @@ configure_ssl()
 
 from livekit import api as lk_api  # noqa: E402
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
+LOG_DIR = REPO_ROOT / "logs"
+LOG_DIR.mkdir(parents=True, exist_ok=True)
+LIVEKIT_SERVER_LOG_FILE = LOG_DIR / "livekit-server.log"
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+    handlers=[
+        logging.StreamHandler(),
+        logging.FileHandler(LIVEKIT_SERVER_LOG_FILE, encoding="utf-8"),
+    ],
+)
 logger = logging.getLogger("livekit-server")
 
 app = FastAPI(title="Voice Agent Arena — LiveKit Server", version="0.1.0")

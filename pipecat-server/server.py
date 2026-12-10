@@ -38,10 +38,24 @@ from pipecat.transports.smallwebrtc.request_handler import (  # noqa: E402
     SmallWebRTCRequestHandler,
 )
 
+from loguru import logger as loguru_logger  # noqa: E402
+
 from bot import create_pipecat_bot, update_task_eagerness  # noqa: E402
 from metrics_collector import PipecatTurnTracker  # noqa: E402
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
+LOG_DIR = REPO_ROOT / "logs"
+LOG_DIR.mkdir(parents=True, exist_ok=True)
+PIPECAT_LOG_FILE = LOG_DIR / "pipecat.log"
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+    handlers=[
+        logging.StreamHandler(),
+        logging.FileHandler(PIPECAT_LOG_FILE, encoding="utf-8"),
+    ],
+)
+loguru_logger.add(str(PIPECAT_LOG_FILE), level="DEBUG", encoding="utf-8")
 logger = logging.getLogger("pipecat-server")
 
 @asynccontextmanager
