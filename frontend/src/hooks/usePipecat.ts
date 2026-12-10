@@ -180,6 +180,7 @@ export function usePipecat({ eagerness, onTurnMetrics, onTranscript, onInterrupt
       const pc = new RTCPeerConnection({
         iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
       });
+      pc.createDataChannel('rtvi', { ordered: true });
       pcRef.current = pc;
 
       stream.getAudioTracks().forEach((track) => {

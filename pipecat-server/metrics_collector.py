@@ -186,19 +186,20 @@ class PipecatTurnTracker:
             return
 
         if isinstance(frame, (VADUserStartedSpeakingFrame, UserStartedSpeakingFrame)):
-            if stage in ("post_turn", "post_stt") and self._speech_start_perf is None:
+            if stage in ("post_turn", "post_stt"):
                 if self._turn_emitted:
                     self._reset_turn()
-                self._speech_start_perf = now
-                if self._first_audio_perf is not None:
-                    delta_ms = (now - self._first_audio_perf) * 1000.0
-                    # Only treat short audio-to-VAD intervals as VAD onset latency
-                    if 0 < delta_ms < 1000:
-                        self._vad_latency_ms = delta_ms
-                if self._vad_latency_ms == 0.0:
-                    self._vad_latency_ms = 32.0
-                await self._emit_stage("vad_latency_ms", self._vad_latency_ms)
-                await self._emit("status", {"status": "listening", "framework": "pipecat"})
+                if self._speech_start_perf is None:
+                    self._speech_start_perf = now
+                    if self._first_audio_perf is not None:
+                        delta_ms = (now - self._first_audio_perf) * 1000.0
+                        # Only treat short audio-to-VAD intervals as VAD onset latency
+                        if 0 < delta_ms < 1000:
+                            self._vad_latency_ms = delta_ms
+                    if self._vad_latency_ms == 0.0:
+                        self._vad_latency_ms = 32.0
+                    await self._emit_stage("vad_latency_ms", self._vad_latency_ms)
+                    await self._emit("status", {"status": "listening", "framework": "pipecat"})
 
             if self._bot_speaking and self._interrupt_start_perf is None:
                 self._interrupt_start_perf = now
@@ -209,6 +210,8 @@ class PipecatTurnTracker:
             return
 
         if stage == "post_stt" and isinstance(frame, InterimTranscriptionFrame) and frame.text.strip():
+            if self._turn_emitted:
+                self._reset_turn()
             self._last_speech_perf = now
             if self._stt_ttfb_ms == 0.0 and self._speech_start_perf is not None:
                 self._stt_ttfb_ms = (now - self._speech_start_perf) * 1000.0
@@ -226,6 +229,8 @@ class PipecatTurnTracker:
             return
 
         if stage == "post_stt" and isinstance(frame, TranscriptionFrame) and frame.text.strip():
+            if self._turn_emitted:
+                self._reset_turn()
             self._last_speech_perf = now
             self._user_text = f"{self._user_text} {frame.text}".strip()
             if self._speech_start_perf is not None:
@@ -258,6 +263,8 @@ class PipecatTurnTracker:
             return
 
         if stage == "post_llm" and isinstance(frame, LLMFullResponseStartFrame):
+            if self._turn_emitted:
+                self._reset_turn()
             self._llm_start_perf = now
             self._llm_first_token_perf = None
             self._assistant_chunks.clear()

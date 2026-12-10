@@ -153,10 +153,31 @@ def test_pipecat_metrics_collector_turn_flow():
         await tracker.handle_frame("post_tts", BotStartedSpeakingFrame())
         await tracker.handle_frame("post_tts", BotStoppedSpeakingFrame())
 
+        # Second turn to verify turn state resets cleanly across consecutive turns
+        await tracker.handle_frame("post_turn", VADUserStartedSpeakingFrame())
+        await tracker.handle_frame("post_turn", UserStartedSpeakingFrame())
+        await tracker.handle_frame("post_stt", TranscriptionFrame(text="Follow up", user_id="u1", timestamp=""))
+        await tracker.handle_frame("post_turn", UserStoppedSpeakingFrame())
+        await tracker.handle_frame("post_llm", LLMFullResponseStartFrame())
+        await tracker.handle_frame("post_llm", LLMTextFrame(text="Sure!"))
+        await tracker.handle_frame(
+            "post_llm",
+            MetricsFrame(data=[TTFBMetricsData(processor="GroqLLMService", value=0.09)]),
+        )
+        await tracker.handle_frame("post_tts", TTSStartedFrame())
+        await tracker.handle_frame(
+            "post_tts",
+            MetricsFrame(data=[TTFBMetricsData(processor="DeepgramFluxTTSService", value=0.06)]),
+        )
+        await tracker.handle_frame("post_tts", TTSAudioRawFrame(audio=b"\x00\x00", sample_rate=24000, num_channels=1))
+        await tracker.handle_frame("post_llm", LLMFullResponseEndFrame())
+        await tracker.handle_frame("post_tts", BotStartedSpeakingFrame())
+        await tracker.handle_frame("post_tts", BotStoppedSpeakingFrame())
+
     asyncio.run(simulate())
 
     turn_events = [e for e in events if e["event"] == "turn_complete"]
-    assert len(turn_events) == 1
+    assert len(turn_events) == 2
     data = turn_events[0]["data"]
     assert data["framework"] == "pipecat"
     assert data["eagerness"] == 4
@@ -166,6 +187,13 @@ def test_pipecat_metrics_collector_turn_flow():
     assert data["llm_ttft_ms"] == 110.0
     assert data["tts_ttfb_ms"] == 70.0
     assert data["end_to_end_ms"] >= 0
+
+    turn2 = turn_events[1]["data"]
+    assert turn2["turn_id"] == 2
+    assert turn2["user_text"] == "Follow up"
+    assert turn2["assistant_text"] == "Sure!"
+    assert turn2["llm_ttft_ms"] == 90.0
+    assert turn2["tts_ttfb_ms"] == 60.0
 
 
 def test_livekit_metrics_collector_turn_flow():
