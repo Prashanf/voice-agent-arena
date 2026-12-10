@@ -40,7 +40,7 @@ def _load_module(name: str, file_path: Path):
 
 def test_shared_config_eagerness_mappings():
     assert DEFAULT_STT_MODEL == "nova-3"
-    assert DEFAULT_LLM_MODEL == "llama-3.3-70b-versatile"
+    assert DEFAULT_LLM_MODEL == "qwen/qwen3.8-27b"
     assert DEFAULT_TTS_MODEL == "flux-haley-en"
 
     assert clamp_eagerness(0) == 1

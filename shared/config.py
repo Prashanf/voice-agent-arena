@@ -31,11 +31,10 @@ def configure_ssl() -> None:
             pass
 
 
-# Provider & Model Defaults (aligned with dev_docs/voice-agent-dev-prompt.md)
+# Provider & Model Defaults
 DEFAULT_STT_MODEL = os.getenv("DEEPGRAM_STT_MODEL", "nova-3")
-DEFAULT_LLM_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+DEFAULT_LLM_MODEL = os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b")
 DEFAULT_TTS_MODEL = os.getenv("DEEPGRAM_TTS_MODEL", "flux-haley-en")
-FALLBACK_GROQ_MODELS = ("qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b")
 
 SYSTEM_PROMPT = (
     "You are a helpful voice assistant. Keep responses concise — under 2 sentences. "
@@ -88,29 +87,5 @@ def get_livekit_endpointing_delays(eagerness: int) -> tuple[float, float]:
 
 
 def resolve_groq_model(preferred: str | None = None) -> str:
-    """Return preferred Groq model if accessible on the API key, else a fast fallback."""
-    model = preferred or DEFAULT_LLM_MODEL
-    api_key = os.getenv("GROQ_API_KEY", "").strip()
-    if not api_key:
-        return model
-
-    configure_ssl()
-    try:
-        import groq
-
-        client = groq.Groq(api_key=api_key, timeout=5.0)
-        available = {m.id for m in client.models.list().data}
-        if model in available:
-            return model
-        for candidate in FALLBACK_GROQ_MODELS:
-            if candidate in available:
-                logger.warning(
-                    "Configured Groq model '%s' is unavailable on this API key; using '%s' instead.",
-                    model,
-                    candidate,
-                )
-                return candidate
-    except Exception as exc:
-        logger.debug("Could not probe Groq models (%s); using '%s'.", exc, model)
-
-    return model
+    """Return configured Groq model directly with zero startup network probe."""
+    return preferred or DEFAULT_LLM_MODEL
