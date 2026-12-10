@@ -1,0 +1,35 @@
+services:
+  pipecat:
+    build: ./pipecat-server
+    ports:
+      - "8001:8001"
+    env_file: .env
+    environment:
+      - PYTHONPATH=/app
+
+  livekit-server:
+    image: livekit/livekit-server
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+      - "7882:7882/udp"
+    command: --dev
+
+  livekit-agent:
+    build: ./livekit-server
+    env_file: .env
+    environment:
+      - LIVEKIT_URL=ws://livekit-server:7880
+      - LIVEKIT_API_KEY=devkey
+      - LIVEKIT_API_SECRET=secret
+      - PYTHONPATH=/app
+    depends_on:
+      - livekit-server
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "3000:3000"
+    depends_on:
+      - pipecat
+      - livekit-agent
