@@ -1,0 +1,6 @@
+pipecat-ai[groq,deepgram,silero,daily,webrtc]
+fastapi
+uvicorn
+python-dotenv
+websockets
+truststore
