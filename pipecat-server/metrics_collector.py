@@ -160,6 +160,16 @@ class PipecatTurnTracker:
             model_tts=self.tts_model,
             turn_detector="Smart Turn v3 (local)",
         )
+        logger.info(
+            "TURN #%d [pipecat] | vad=%.1fms stt_ttfb=%.1fms turn=%.1fms llm_ttft=%.1fms tts_ttfb=%.1fms e2e=%.1fms",
+            metrics.turn_id,
+            metrics.vad_latency_ms,
+            metrics.stt_ttfb_ms,
+            metrics.turn_detection_ms,
+            metrics.llm_ttft_ms,
+            metrics.tts_ttfb_ms,
+            metrics.end_to_end_ms,
+        )
         await self._emit("turn_complete", metrics.model_dump())
 
     async def handle_frame(self, stage: str, frame: Frame) -> None:
@@ -314,6 +324,7 @@ class PipecatTurnTracker:
                 await self._maybe_finalize_turn()
             if self._bot_speaking and self._interrupt_start_perf is not None:
                 self._interruption_ms = (now - self._interrupt_start_perf) * 1000.0
+                logger.info("INTERRUPT [pipecat] | flush=%.1fms", self._interruption_ms)
                 await self._emit(
                     "interruption",
                     {"framework": "pipecat", "interruption_ms": round(self._interruption_ms, 1)},
@@ -330,6 +341,7 @@ class PipecatTurnTracker:
             self._bot_speaking = False
             if self._interrupt_start_perf is not None:
                 self._interruption_ms = (now - self._interrupt_start_perf) * 1000.0
+                logger.info("INTERRUPT [pipecat] | flush=%.1fms", self._interruption_ms)
                 await self._emit(
                     "interruption",
                     {"framework": "pipecat", "interruption_ms": round(self._interruption_ms, 1)},

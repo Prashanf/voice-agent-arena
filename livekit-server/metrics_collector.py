@@ -205,6 +205,7 @@ class LiveKitMetricsCollector:
             delay_s = float(getattr(metric, "detection_delay", 0.0) or 0.0)
             if delay_s > 0:
                 self._interruption_ms = delay_s * 1000.0
+                logger.info("INTERRUPT [livekit] | delay=%.1fms", self._interruption_ms)
                 self.emit_async("interruption", {"framework": "livekit", "interruption_ms": round(self._interruption_ms, 1)})
 
     def _maybe_emit_turn(self) -> None:
@@ -234,6 +235,16 @@ class LiveKitMetricsCollector:
             model_llm=self.llm_model,
             model_tts=self.tts_model,
             turn_detector="Built-in Turn Detector",
+        )
+        logger.info(
+            "TURN #%d [livekit] | vad=%.1fms stt_ttfb=%.1fms turn=%.1fms llm_ttft=%.1fms tts_ttfb=%.1fms e2e=%.1fms",
+            turn.turn_id,
+            turn.vad_latency_ms,
+            turn.stt_ttfb_ms,
+            turn.turn_detection_ms,
+            turn.llm_ttft_ms,
+            turn.tts_ttfb_ms,
+            turn.end_to_end_ms,
         )
         self.emit_async("turn_complete", turn.model_dump())
         self._reset_turn()
