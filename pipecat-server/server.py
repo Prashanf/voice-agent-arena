@@ -1,13 +1,12 @@
 """FastAPI server for the Pipecat voice agent (port 8001)."""
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 import logging
 import os
 import sys
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Optional
 
@@ -45,7 +44,15 @@ from metrics_collector import PipecatTurnTracker  # noqa: E402
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
 logger = logging.getLogger("pipecat-server")
 
-app = FastAPI(title="Voice Agent Arena — Pipecat Server", version="0.1.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    yield
+    await manager.stop_all()
+    with contextlib.suppress(Exception):
+        await manager.webrtc_handler.close()
+
+
+app = FastAPI(title="Voice Agent Arena — Pipecat Server", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -313,13 +320,6 @@ async def metrics_ws(websocket: WebSocket) -> None:
         pass
     finally:
         manager.ws_clients.discard(websocket)
-
-
-@app.on_event("shutdown")
-async def on_shutdown() -> None:
-    await manager.stop_all()
-    with contextlib.suppress(Exception):
-        await manager.webrtc_handler.close()
 
 
 if __name__ == "__main__":

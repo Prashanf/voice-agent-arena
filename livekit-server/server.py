@@ -1,7 +1,5 @@
 """FastAPI token, eagerness, and metrics bridge server for LiveKit (port 8002)."""
 
-from __future__ import annotations
-
 import contextlib
 import json
 import logging

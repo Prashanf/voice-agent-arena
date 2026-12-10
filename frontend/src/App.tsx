@@ -1,5 +1,7 @@
 import { useCallback, useState } from 'react';
+import { EagernessSlider } from './components/EagernessSlider';
 import { FrameworkToggle } from './components/FrameworkToggle';
+import { MetricsHistory } from './components/MetricsHistory';
 import { MetricsPanel } from './components/MetricsPanel';
 import { VoiceAgent } from './components/VoiceAgent';
 import { useLiveKit } from './hooks/useLiveKit';
@@ -9,7 +11,7 @@ import type { Framework, TranscriptMessage } from './types/metrics';
 
 export function App() {
   const [framework, setFramework] = useState<Framework>('pipecat');
-  const [eagerness] = useState<number>(3);
+  const [eagerness, setEagerness] = useState<number>(3);
   const [transcript, setTranscript] = useState<TranscriptMessage[]>([]);
 
   const {
@@ -21,6 +23,7 @@ export function App() {
     lastInterruptionMs,
     recordTurn,
     recordInterruption,
+    clearMetrics,
   } = useMetrics();
 
   const handleTranscript = useCallback((msg: TranscriptMessage) => {
@@ -74,6 +77,15 @@ export function App() {
     [activeClient, framework],
   );
 
+  const handleEagernessChange = useCallback(
+    (next: number) => {
+      setEagerness(next);
+      void pipecat.updateEagerness(next);
+      void livekit.updateEagerness(next);
+    },
+    [livekit, pipecat],
+  );
+
   return (
     <div data-framework={framework} className="min-h-screen bg-gray-950 text-gray-100">
       <header className="border-b border-gray-800 bg-gray-900/70 px-6 py-4">
@@ -83,15 +95,17 @@ export function App() {
               Voice Agent Framework Comparison
             </h1>
             <p className="text-xs text-gray-400">
-              Sub-500ms voice pipeline arena — Pipecat vs LiveKit
+              Sub-500ms voice pipeline arena — Deepgram Nova-3 · Groq LLM · Deepgram Flux TTS
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-4">
             <FrameworkToggle value={framework} onChange={(next) => void handleSwitchFramework(next)} />
-            <span className="rounded-full border border-gray-700 bg-gray-800 px-3 py-1 text-xs font-medium text-gray-300">
-              Total turns: {turns.length}
-            </span>
+            <EagernessSlider
+              value={eagerness}
+              framework={framework}
+              onChange={handleEagernessChange}
+            />
           </div>
         </div>
       </header>
@@ -117,6 +131,13 @@ export function App() {
             lastInterruptionMs={lastInterruptionMs[framework]}
           />
         </div>
+
+        <MetricsHistory
+          turns={turns}
+          pipecatSummary={pipecatSummary}
+          livekitSummary={livekitSummary}
+          onClear={clearMetrics}
+        />
       </main>
     </div>
   );
