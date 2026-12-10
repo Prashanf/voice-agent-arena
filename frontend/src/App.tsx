@@ -1,18 +1,23 @@
 import { useCallback, useState } from 'react';
+import { FrameworkToggle } from './components/FrameworkToggle';
 import { MetricsPanel } from './components/MetricsPanel';
 import { VoiceAgent } from './components/VoiceAgent';
+import { useLiveKit } from './hooks/useLiveKit';
 import { useMetrics } from './hooks/useMetrics';
 import { usePipecat } from './hooks/usePipecat';
 import type { Framework, TranscriptMessage } from './types/metrics';
 
 export function App() {
-  const [framework] = useState<Framework>('pipecat');
+  const [framework, setFramework] = useState<Framework>('pipecat');
   const [eagerness] = useState<number>(3);
   const [transcript, setTranscript] = useState<TranscriptMessage[]>([]);
 
   const {
+    turns,
     pipecatTurns,
+    livekitTurns,
     pipecatSummary,
+    livekitSummary,
     lastInterruptionMs,
     recordTurn,
     recordInterruption,
@@ -48,7 +53,26 @@ export function App() {
     onInterruption: (ms) => recordInterruption('pipecat', ms),
   });
 
-  const latestTurn = pipecatTurns.length > 0 ? pipecatTurns[pipecatTurns.length - 1] : null;
+  const livekit = useLiveKit({
+    eagerness,
+    onTurnMetrics: recordTurn,
+    onTranscript: handleTranscript,
+    onInterruption: (ms) => recordInterruption('livekit', ms),
+  });
+
+  const activeClient = framework === 'pipecat' ? pipecat : livekit;
+  const activeTurns = framework === 'pipecat' ? pipecatTurns : livekitTurns;
+  const activeSummary = framework === 'pipecat' ? pipecatSummary : livekitSummary;
+  const latestTurn = activeTurns.length > 0 ? activeTurns[activeTurns.length - 1] : null;
+
+  const handleSwitchFramework = useCallback(
+    async (next: Framework) => {
+      if (next === framework) return;
+      await activeClient.disconnect();
+      setFramework(next);
+    },
+    [activeClient, framework],
+  );
 
   return (
     <div data-framework={framework} className="min-h-screen bg-gray-950 text-gray-100">
@@ -62,9 +86,13 @@ export function App() {
               Sub-500ms voice pipeline arena — Pipecat vs LiveKit
             </p>
           </div>
-          <span className="rounded-full border border-blue-500/40 bg-blue-500/10 px-3 py-1 text-xs font-medium text-blue-300">
-            Turns recorded: {pipecatTurns.length}
-          </span>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <FrameworkToggle value={framework} onChange={(next) => void handleSwitchFramework(next)} />
+            <span className="rounded-full border border-gray-700 bg-gray-800 px-3 py-1 text-xs font-medium text-gray-300">
+              Total turns: {turns.length}
+            </span>
+          </div>
         </div>
       </header>
 
@@ -72,21 +100,21 @@ export function App() {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <VoiceAgent
             framework={framework}
-            status={pipecat.status}
-            isMuted={pipecat.isMuted}
-            error={pipecat.error}
+            status={activeClient.status}
+            isMuted={activeClient.isMuted}
+            error={activeClient.error}
             transcript={transcript}
-            onConnect={() => void pipecat.connect()}
-            onDisconnect={() => void pipecat.disconnect()}
-            onToggleMute={pipecat.toggleMute}
+            onConnect={() => void activeClient.connect()}
+            onDisconnect={() => void activeClient.disconnect()}
+            onToggleMute={activeClient.toggleMute}
             onClearTranscript={() => setTranscript([])}
           />
           <MetricsPanel
             framework={framework}
             latestTurn={latestTurn}
-            liveStages={pipecat.liveStages}
-            summary={pipecatSummary}
-            lastInterruptionMs={lastInterruptionMs.pipecat}
+            liveStages={activeClient.liveStages}
+            summary={activeSummary}
+            lastInterruptionMs={lastInterruptionMs[framework]}
           />
         </div>
       </main>

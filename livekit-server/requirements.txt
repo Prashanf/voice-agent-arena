@@ -1,0 +1,7 @@
+livekit-agents[groq,deepgram,silero]
+livekit
+python-dotenv
+fastapi
+uvicorn
+aiohttp
+truststore
