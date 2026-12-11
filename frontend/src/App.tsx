@@ -95,7 +95,7 @@ export function App() {
               Voice Agent Framework Comparison
             </h1>
             <p className="text-xs text-gray-400">
-              Sub-500ms voice pipeline arena — Deepgram Nova-3 · Groq LLM · Deepgram Flux TTS
+              Sub-500ms voice pipeline arena — Deepgram Nova-3 · Groq LLM · Deepgram Aura TTS
             </p>
           </div>
 

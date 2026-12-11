@@ -43,7 +43,7 @@ export function VoiceAgent({
             Voice Session
           </h2>
           <p className="text-xs text-gray-400">
-            Deepgram Nova-3 STT → Groq LLM → Deepgram Flux TTS
+            Deepgram Nova-3 STT → Groq LLM → Deepgram Aura TTS
           </p>
         </div>
         <StatusIndicator status={status} framework={framework} isMuted={isMuted} />

@@ -34,7 +34,7 @@ def configure_ssl() -> None:
 # Provider & Model Defaults
 DEFAULT_STT_MODEL = os.getenv("DEEPGRAM_STT_MODEL", "nova-3")
 DEFAULT_LLM_MODEL = os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b")
-DEFAULT_TTS_MODEL = os.getenv("DEEPGRAM_TTS_MODEL", "flux-haley-en")
+DEFAULT_TTS_MODEL = os.getenv("DEEPGRAM_TTS_MODEL", "aura-asteria-en")
 
 SYSTEM_PROMPT = (
     "You are a helpful voice assistant. Keep responses concise — under 2 sentences. "

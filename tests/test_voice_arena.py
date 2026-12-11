@@ -26,6 +26,7 @@ from shared.metrics_schema import MetricsEnvelope, TurnMetrics  # noqa: E402
 
 
 def _load_module(name: str, file_path: Path):
+    sys.modules.pop("metrics_collector", None)
     spec = importlib.util.spec_from_file_location(name, file_path)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
@@ -41,7 +42,7 @@ def _load_module(name: str, file_path: Path):
 def test_shared_config_eagerness_mappings():
     assert DEFAULT_STT_MODEL == "nova-3"
     assert DEFAULT_LLM_MODEL == "qwen/qwen3.8-27b"
-    assert DEFAULT_TTS_MODEL == "flux-haley-en"
+    assert DEFAULT_TTS_MODEL == "aura-asteria-en"
 
     assert clamp_eagerness(0) == 1
     assert clamp_eagerness(99) == 5
@@ -259,6 +260,20 @@ def test_pipecat_server_endpoints():
         assert msg["data"]["status"] == "ws_ready"
 
 
+def test_tts_service_selection():
+    from pipecat.services.deepgram.flux.tts import DeepgramFluxTTSService
+    from pipecat.services.deepgram.tts import DeepgramTTSService
+    from livekit.plugins import deepgram
+
+    pipecat_bot = _load_module("pipecat_bot_tts", REPO_ROOT / "pipecat-server" / "bot.py")
+    lk_agent = _load_module("lk_agent_tts", REPO_ROOT / "livekit-server" / "agent.py")
+
+    assert isinstance(pipecat_bot.build_tts_service("test-key", "aura-asteria-en"), DeepgramTTSService)
+    assert isinstance(pipecat_bot.build_tts_service("test-key", "flux-haley-en"), DeepgramFluxTTSService)
+    assert isinstance(lk_agent.build_tts_service("aura-asteria-en"), deepgram.TTS)
+    assert isinstance(lk_agent.build_tts_service("flux-haley-en"), deepgram.TTSv2)
+
+
 def test_livekit_server_endpoints(monkeypatch):
     lk_server = _load_module(
         "livekit_server_app",
@@ -289,3 +304,17 @@ def test_livekit_server_endpoints(monkeypatch):
         msg = ws.receive_json()
         assert msg["event"] == "status"
         assert msg["data"]["status"] == "ws_ready"
+
+
+def test_tts_service_selection():
+    from pipecat.services.deepgram.flux.tts import DeepgramFluxTTSService
+    from pipecat.services.deepgram.tts import DeepgramTTSService
+    from livekit.plugins import deepgram
+
+    pipecat_bot = _load_module("pipecat_bot_tts", REPO_ROOT / "pipecat-server" / "bot.py")
+    lk_agent = _load_module("lk_agent_tts", REPO_ROOT / "livekit-server" / "agent.py")
+
+    assert isinstance(pipecat_bot.build_tts_service("test-key", "aura-asteria-en"), DeepgramTTSService)
+    assert isinstance(pipecat_bot.build_tts_service("test-key", "flux-haley-en"), DeepgramFluxTTSService)
+    assert isinstance(lk_agent.build_tts_service("aura-asteria-en"), deepgram.TTS)
+    assert isinstance(lk_agent.build_tts_service("flux-haley-en"), deepgram.TTSv2)

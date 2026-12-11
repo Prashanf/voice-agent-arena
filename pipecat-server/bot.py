@@ -42,6 +42,7 @@ from pipecat.processors.frame_processor import FrameProcessor  # noqa: E402
 from pipecat.services.deepgram.flux.tts import DeepgramFluxTTSService  # noqa: E402
 from pipecat.services.deepgram.flux.tts_base import DeepgramFluxTTSSettings  # noqa: E402
 from pipecat.services.deepgram.stt import DeepgramSTTService, DeepgramSTTSettings  # noqa: E402
+from pipecat.services.deepgram.tts import DeepgramTTSService, DeepgramTTSSettings  # noqa: E402
 from pipecat.services.groq.llm import GroqLLMService, GroqLLMSettings  # noqa: E402
 from pipecat.transports.base_transport import BaseTransport, TransportParams  # noqa: E402
 from pipecat.turns.user_start import VADUserTurnStartStrategy  # noqa: E402
@@ -93,6 +94,21 @@ async def update_task_eagerness(task: PipelineTask, eagerness: int) -> float:
     return stop_secs
 
 
+def build_tts_service(api_key: str, model: str = DEFAULT_TTS_MODEL):
+    """Build Deepgram WebSocket TTS service (Aura /v1/speak or Flux /v2/speak)."""
+    if model.startswith("flux-"):
+        return DeepgramFluxTTSService(
+            api_key=api_key,
+            sample_rate=24000,
+            settings=DeepgramFluxTTSSettings(voice=model),
+        )
+    return DeepgramTTSService(
+        api_key=api_key,
+        sample_rate=24000,
+        settings=DeepgramTTSSettings(voice=model),
+    )
+
+
 async def create_pipecat_bot(
     transport_config: dict[str, Any],
     eagerness: int = 3,
@@ -133,11 +149,7 @@ async def create_pipecat_bot(
         settings=GroqLLMSettings(**llm_kwargs),
     )
 
-    tts = DeepgramFluxTTSService(
-        api_key=deepgram_key,
-        sample_rate=24000,
-        settings=DeepgramFluxTTSSettings(voice=DEFAULT_TTS_MODEL),
-    )
+    tts = build_tts_service(api_key=deepgram_key, model=DEFAULT_TTS_MODEL)
 
     context = LLMContext([{"role": "system", "content": SYSTEM_PROMPT}])
     vad_analyzer = SileroVADAnalyzer(params=VADParams(stop_secs=stop_secs))

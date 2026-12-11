@@ -49,6 +49,13 @@ def _parse_eagerness(room_metadata: str | None) -> int:
     return clamp_eagerness(int(os.getenv("EAGERNESS", "3")))
 
 
+def build_tts_service(model: str = DEFAULT_TTS_MODEL):
+    """Build Deepgram TTS service (Aura /v1/speak WebSocket or Flux /v2/speak)."""
+    if model.startswith("flux-"):
+        return deepgram.TTSv2(model=model, sample_rate=24000)
+    return deepgram.TTS(model=model, sample_rate=24000)
+
+
 async def entrypoint(ctx: JobContext) -> None:
     await ctx.connect()
 
@@ -70,10 +77,7 @@ async def entrypoint(ctx: JobContext) -> None:
             interim_results=True,
         ),
         llm=groq.LLM(**llm_kwargs),
-        tts=deepgram.TTSv2(
-            model=DEFAULT_TTS_MODEL,
-            sample_rate=24000,
-        ),
+        tts=build_tts_service(DEFAULT_TTS_MODEL),
         vad=ctx.proc.userdata.get("vad") or silero.VAD.load(),
         min_endpointing_delay=min_delay,
         max_endpointing_delay=max_delay,
