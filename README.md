@@ -7,8 +7,8 @@ A side-by-side voice AI framework comparison application (**Pipecat** vs **LiveK
 | Component | Provider | Model / Details |
 | --- | --- | --- |
 | **STT** | Deepgram | `nova-3` (streaming, `interim_results=true`) |
-| **LLM** | Groq | `llama-3.3-70b-versatile` (with automatic account fallback if unavailable) |
-| **TTS** | Deepgram Flux | `flux-haley-en` via `/v2/speak` WebSocket |
+| **LLM** | Groq | `qwen/qwen3.8-27b` (`reasoning_effort="none"`) |
+| **TTS (Switchable Live)** | Piper / Deepgram | `en_US-lessac-medium` (local ONNX), `aura-asteria-en` (`/v1/speak` WS), `flux-haley-en` (`/v2/speak` WS) |
 | **VAD** | Silero VAD | Built into both frameworks |
 | **Framework A** | Pipecat | Pipeline-based + Smart Turn v3 (`LocalSmartTurnAnalyzerV3`) + SmallWebRTC / Daily |
 | **Framework B** | LiveKit Agents | Agent-based + built-in turn detector + LiveKit Rooms |
@@ -25,7 +25,9 @@ voice-agent-arena/
 │   └── metrics_schema.py
 ├── pipecat-server/        # Port 8001
 ├── livekit-server/        # Port 8002
-└── frontend/              # Port 3000
+├── frontend/              # Port 3000
+├── docs/                  # Architecture & benchmark research reports
+└── tests/                 # Automated pytest suite
 ```
 
 ## Setup
@@ -50,3 +52,14 @@ PYTHONPATH=. /Users/vishalsharma/Documents/Prashant/venvs/ml_env/bin/python live
 # Terminal 4: React frontend (port 3000)
 cd frontend && npm run dev
 ```
+
+## Research & Benchmarks
+
+- [Architecture, Framework Comparison & Eagerness Research](./docs/research.md)
+- [Benchmark Latency Results (Flux, Aura & Local Piper)](./docs/benchmark-research.md)
+
+## Author
+
+**Prashant Sharma**
+- GitHub: [@Prashanf](https://github.com/Prashanf)
+- Email: `pras2051998@gmail.com` · `22f100640@ds.study.iitm.ac.in`
