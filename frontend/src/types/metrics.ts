@@ -22,9 +22,11 @@ export interface TurnMetrics {
   stt_ttfb_ms: number;
   stt_final_ms: number;
   turn_detection_ms: number;
+  eou_wait_ms?: number;
   llm_ttft_ms: number;
   llm_total_ms: number;
   tts_ttfb_ms: number;
+  llm_plus_tts_ms?: number;
   end_to_end_ms: number;
   interruption_ms: number | null;
 

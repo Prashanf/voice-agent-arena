@@ -6,23 +6,45 @@ export interface FrameworkSummary {
   avgVad: number;
   avgSttTtfb: number;
   avgTurnDetection: number;
+  avgEouWait: number;
   avgLlmTtft: number;
   avgTtsTtfb: number;
+  avgLlmPlusTts: number;
   avgE2e: number;
+  avgPrimaryLatency: number;
   avgInterruption: number | null;
   sub500Rate: number;
 }
 
-function summarize(items: TurnMetrics[]): FrameworkSummary {
+export function getTurnLlmPlusTtsMs(m: TurnMetrics): number {
+  return m.llm_plus_tts_ms ?? Math.round((m.llm_ttft_ms + m.tts_ttfb_ms) * 10) / 10;
+}
+
+export function getTurnEouWaitMs(m: TurnMetrics): number {
+  return m.eou_wait_ms ?? m.turn_detection_ms;
+}
+
+export function getTurnPrimaryLatencyMs(m: TurnMetrics, framework: Framework = m.framework): number {
+  return framework === 'livekit' ? getTurnLlmPlusTtsMs(m) : m.end_to_end_ms;
+}
+
+export function isTurnSubTarget(m: TurnMetrics, framework: Framework = m.framework): boolean {
+  return getTurnPrimaryLatencyMs(m, framework) < 500;
+}
+
+function summarize(items: TurnMetrics[], framework: Framework): FrameworkSummary {
   if (items.length === 0) {
     return {
       count: 0,
       avgVad: 0,
       avgSttTtfb: 0,
       avgTurnDetection: 0,
+      avgEouWait: 0,
       avgLlmTtft: 0,
       avgTtsTtfb: 0,
+      avgLlmPlusTts: 0,
       avgE2e: 0,
+      avgPrimaryLatency: 0,
       avgInterruption: null,
       sub500Rate: 0,
     };
@@ -35,16 +57,19 @@ function summarize(items: TurnMetrics[]): FrameworkSummary {
     .map((m) => m.interruption_ms)
     .filter((v): v is number => v !== null && v !== undefined);
 
-  const under500 = items.filter((m) => m.end_to_end_ms < 500).length;
+  const under500 = items.filter((m) => isTurnSubTarget(m, framework)).length;
 
   return {
     count: items.length,
     avgVad: avg((m) => m.vad_latency_ms),
     avgSttTtfb: avg((m) => m.stt_ttfb_ms),
     avgTurnDetection: avg((m) => m.turn_detection_ms),
+    avgEouWait: avg((m) => getTurnEouWaitMs(m)),
     avgLlmTtft: avg((m) => m.llm_ttft_ms),
     avgTtsTtfb: avg((m) => m.tts_ttfb_ms),
+    avgLlmPlusTts: avg((m) => getTurnLlmPlusTtsMs(m)),
     avgE2e: avg((m) => m.end_to_end_ms),
+    avgPrimaryLatency: avg((m) => getTurnPrimaryLatencyMs(m, framework)),
     avgInterruption:
       interruptions.length > 0
         ? Math.round(interruptions.reduce((a, b) => a + b, 0) / interruptions.length)
@@ -82,8 +107,8 @@ export function useMetrics() {
   const pipecatTurns = useMemo(() => turns.filter((t) => t.framework === 'pipecat'), [turns]);
   const livekitTurns = useMemo(() => turns.filter((t) => t.framework === 'livekit'), [turns]);
 
-  const pipecatSummary = useMemo(() => summarize(pipecatTurns), [pipecatTurns]);
-  const livekitSummary = useMemo(() => summarize(livekitTurns), [livekitTurns]);
+  const pipecatSummary = useMemo(() => summarize(pipecatTurns, 'pipecat'), [pipecatTurns]);
+  const livekitSummary = useMemo(() => summarize(livekitTurns, 'livekit'), [livekitTurns]);
 
   return {
     turns,

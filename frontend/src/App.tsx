@@ -149,6 +149,7 @@ export function App() {
           <MetricsPanel
             framework={framework}
             ttsProvider={ttsProvider}
+            eagerness={eagerness}
             latestTurn={latestTurn}
             liveStages={activeClient.liveStages}
             summary={activeSummary}

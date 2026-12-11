@@ -187,7 +187,9 @@ class LiveKitMetricsCollector:
             if tx_s > 0:
                 self._stt_final_ms = tx_s * 1000.0
             self._eou_perf = time.perf_counter()
-            self.emit_async("stage_metric", {"framework": "livekit", "stage": "turn_detection_ms", "value_ms": round(self._turn_detection_ms, 1)})
+            rounded_eou = round(self._turn_detection_ms, 1)
+            self.emit_async("stage_metric", {"framework": "livekit", "stage": "turn_detection_ms", "value_ms": rounded_eou})
+            self.emit_async("stage_metric", {"framework": "livekit", "stage": "eou_wait_ms", "value_ms": rounded_eou})
         elif "llm" in mtype:
             ttft_s = float(getattr(metric, "ttft", 0.0) or 0.0)
             dur_s = float(getattr(metric, "duration", 0.0) or 0.0)
@@ -215,7 +217,9 @@ class LiveKitMetricsCollector:
             return
 
         self.turn_id += 1
-        e2e_ms = self._turn_detection_ms + self._llm_ttft_ms + self._tts_ttfb_ms
+        eou_wait_ms = self._turn_detection_ms
+        llm_plus_tts_ms = self._llm_ttft_ms + self._tts_ttfb_ms
+        e2e_ms = eou_wait_ms + llm_plus_tts_ms
         turn = TurnMetrics(
             turn_id=self.turn_id,
             framework="livekit",
@@ -225,9 +229,11 @@ class LiveKitMetricsCollector:
             stt_ttfb_ms=round(self._stt_ttfb_ms, 1),
             stt_final_ms=round(self._stt_final_ms, 1),
             turn_detection_ms=round(self._turn_detection_ms, 1),
+            eou_wait_ms=round(eou_wait_ms, 1),
             llm_ttft_ms=round(self._llm_ttft_ms, 1),
             llm_total_ms=round(self._llm_total_ms, 1),
             tts_ttfb_ms=round(self._tts_ttfb_ms, 1),
+            llm_plus_tts_ms=round(llm_plus_tts_ms, 1),
             end_to_end_ms=round(e2e_ms, 1),
             interruption_ms=round(self._interruption_ms, 1) if self._interruption_ms is not None else None,
             user_text=self._user_text,
@@ -237,13 +243,14 @@ class LiveKitMetricsCollector:
             turn_detector="Built-in Turn Detector",
         )
         logger.info(
-            "TURN #%d [livekit] | vad=%.1fms stt_ttfb=%.1fms turn=%.1fms llm_ttft=%.1fms tts_ttfb=%.1fms e2e=%.1fms",
+            "TURN #%d [livekit] | vad=%.1fms stt_ttfb=%.1fms eou_wait=%.1fms llm_ttft=%.1fms tts_ttfb=%.1fms llm_plus_tts=%.1fms e2e=%.1fms",
             turn.turn_id,
             turn.vad_latency_ms,
             turn.stt_ttfb_ms,
-            turn.turn_detection_ms,
+            turn.eou_wait_ms or 0.0,
             turn.llm_ttft_ms,
             turn.tts_ttfb_ms,
+            turn.llm_plus_tts_ms or 0.0,
             turn.end_to_end_ms,
         )
         self.emit_async("turn_complete", turn.model_dump())

@@ -5,6 +5,7 @@ import { TTS_LABELS } from './TtsSelector';
 interface MetricsPanelProps {
   framework: Framework;
   ttsProvider: TtsProvider;
+  eagerness: number;
   latestTurn: TurnMetrics | null;
   liveStages: Record<string, number>;
   summary: FrameworkSummary;
@@ -16,7 +17,8 @@ interface StageBarRow {
   label: string;
   valueMs: number;
   maxScaleMs: number;
-  isE2e?: boolean;
+  muted?: boolean;
+  subLabel?: string;
 }
 
 function getStageTone(valueMs: number, isE2e = false): {
@@ -60,11 +62,13 @@ function getStageTone(valueMs: number, isE2e = false): {
 export function MetricsPanel({
   framework,
   ttsProvider,
+  eagerness,
   latestTurn,
   liveStages,
   summary,
   lastInterruptionMs,
 }: MetricsPanelProps) {
+  const isLiveKit = framework === 'livekit';
   const turnDetectorLabel =
     framework === 'pipecat'
       ? 'Smart Turn v3 (local, ~12ms inference)'
@@ -79,17 +83,43 @@ export function MetricsPanel({
     return 0;
   };
 
-  const rows: StageBarRow[] = [
-    { key: 'vad', label: 'VAD Onset', valueMs: val('vad_latency_ms'), maxScaleMs: 250 },
-    { key: 'stt', label: 'STT TTFB', valueMs: val('stt_ttfb_ms'), maxScaleMs: 300 },
-    { key: 'turn', label: 'Turn Detection', valueMs: val('turn_detection_ms'), maxScaleMs: 300 },
-    { key: 'llm', label: 'LLM TTFT', valueMs: val('llm_ttft_ms'), maxScaleMs: 350 },
-    { key: 'tts', label: 'TTS TTFB', valueMs: val('tts_ttfb_ms'), maxScaleMs: 300 },
-  ];
+  const vadMs = val('vad_latency_ms');
+  const sttTtfbMs = val('stt_ttfb_ms');
+  const llmTtftMs = val('llm_ttft_ms');
+  const ttsTtfbMs = val('tts_ttfb_ms');
+  const eouWaitMs = val('eou_wait_ms') || val('turn_detection_ms');
+  const computedLlmPlusTts =
+    val('llm_plus_tts_ms') || (llmTtftMs > 0 || ttsTtfbMs > 0 ? llmTtftMs + ttsTtfbMs : 0);
+
+  const rows: StageBarRow[] = isLiveKit
+    ? [
+        { key: 'vad', label: 'VAD Onset', valueMs: vadMs, maxScaleMs: 250 },
+        { key: 'stt', label: 'STT TTFB', valueMs: sttTtfbMs, maxScaleMs: 300 },
+        {
+          key: 'eou_wait',
+          label: '⏳ EOU Wait',
+          valueMs: eouWaitMs,
+          maxScaleMs: 800,
+          muted: true,
+          subLabel: 'Turn detection patience (not slowness)',
+        },
+        { key: 'llm', label: 'LLM TTFT', valueMs: llmTtftMs, maxScaleMs: 350 },
+        { key: 'tts', label: 'TTS TTFB', valueMs: ttsTtfbMs, maxScaleMs: 300 },
+      ]
+    : [
+        { key: 'vad', label: 'VAD Onset', valueMs: vadMs, maxScaleMs: 250 },
+        { key: 'stt', label: 'STT TTFB', valueMs: sttTtfbMs, maxScaleMs: 300 },
+        { key: 'turn', label: 'Smart Turn', valueMs: val('turn_detection_ms'), maxScaleMs: 300 },
+        { key: 'llm', label: 'LLM TTFT', valueMs: llmTtftMs, maxScaleMs: 350 },
+        { key: 'tts', label: 'TTS TTFB', valueMs: ttsTtfbMs, maxScaleMs: 300 },
+      ];
 
   const e2eMs = val('end_to_end_ms');
-  const e2eTone = getStageTone(e2eMs, true);
+  const primaryMs = isLiveKit ? computedLlmPlusTts : e2eMs;
+  const primaryTone = getStageTone(primaryMs, true);
   const interruptMs = lastInterruptionMs ?? latestTurn?.interruption_ms ?? null;
+  const displayedEagerness = latestTurn?.eagerness ?? eagerness;
+  const summaryPrimaryMs = isLiveKit ? summary.avgLlmPlusTts : summary.avgE2e;
 
   return (
     <section
@@ -107,20 +137,39 @@ export function MetricsPanel({
               <span className="text-gray-300">{latestTurn?.model_tts || TTS_LABELS[ttsProvider].name}</span>
             </p>
           </div>
-          <span className="rounded-full border border-gray-700 bg-gray-800 px-2.5 py-1 text-xs font-medium text-gray-200">
-            Turns: {summary.count}
-          </span>
+          <div className="flex items-center gap-2">
+            {isLiveKit && (
+              <span
+                className="rounded-full border border-violet-500/30 bg-violet-500/10 px-2.5 py-1 text-xs font-medium text-violet-200"
+                title="Turn detection eagerness (1=Patient, 5=Aggressive)"
+              >
+                Eagerness: {displayedEagerness}/5
+              </span>
+            )}
+            <span className="rounded-full border border-gray-700 bg-gray-800 px-2.5 py-1 text-xs font-medium text-gray-200">
+              Turns: {summary.count}
+            </span>
+          </div>
         </div>
 
         <div className="mt-5 space-y-3.5">
           {rows.map((row) => {
-            const tone = getStageTone(row.valueMs);
+            const tone = row.muted
+              ? { bar: 'bg-gray-600', text: 'text-gray-400', badge: '', tag: 'Wait' }
+              : getStageTone(row.valueMs);
             const widthPct =
               row.valueMs > 0 ? Math.min(100, Math.max(4, Math.round((row.valueMs / row.maxScaleMs) * 100))) : 0;
             return (
               <div key={row.key} className="space-y-1">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-gray-300">{row.label}</span>
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <div className="flex flex-wrap items-baseline gap-1.5">
+                    <span className={`font-medium ${row.muted ? 'text-gray-400' : 'text-gray-300'}`}>
+                      {row.label}
+                    </span>
+                    {row.subLabel && (
+                      <span className="text-[11px] text-gray-500">{row.subLabel}</span>
+                    )}
+                  </div>
                   <span className={`font-mono font-semibold ${tone.text}`}>
                     {row.valueMs > 0 ? `${row.valueMs} ms` : '—'}
                   </span>
@@ -147,17 +196,21 @@ export function MetricsPanel({
           <div className="flex items-center justify-between gap-2">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">
-                End-to-End (Turn End → First Audio)
+                {isLiveKit ? 'LLM + TTS (Pipeline Response)' : 'End-to-End (Turn End → First Audio)'}
               </p>
-              <p className="text-[11px] text-gray-500">Target: &lt; 500 ms</p>
+              <p className="text-[11px] text-gray-500">
+                {isLiveKit
+                  ? 'Target: < 500 ms (LLM TTFT + TTS TTFB)'
+                  : 'Target: < 500 ms'}
+              </p>
             </div>
             <div className="flex items-center gap-2">
-              <span className={`font-mono text-2xl font-bold ${e2eTone.text}`}>
-                {e2eMs > 0 ? `${e2eMs} ms` : '—'}
+              <span className={`font-mono text-2xl font-bold ${primaryTone.text}`}>
+                {primaryMs > 0 ? `${primaryMs} ms` : '—'}
               </span>
-              {e2eMs > 0 && (
-                <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${e2eTone.badge}`}>
-                  {e2eTone.tag}
+              {primaryMs > 0 && (
+                <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${primaryTone.badge}`}>
+                  {primaryTone.tag}
                 </span>
               )}
             </div>
@@ -166,32 +219,42 @@ export function MetricsPanel({
           <div
             className="mt-2 h-3 w-full overflow-hidden rounded-full bg-gray-800"
             role="progressbar"
-            aria-label="End-to-End Latency"
+            aria-label={isLiveKit ? 'LLM + TTS Latency' : 'End-to-End Latency'}
             aria-valuemin={0}
             aria-valuemax={800}
-            aria-valuenow={e2eMs}
+            aria-valuenow={primaryMs}
           >
             <div
-              className={`h-full rounded-full transition-all duration-200 ${e2eTone.bar}`}
-              style={{ width: `${e2eMs > 0 ? Math.min(100, Math.round((e2eMs / 800) * 100)) : 0}%` }}
+              className={`h-full rounded-full transition-all duration-200 ${primaryTone.bar}`}
+              style={{ width: `${primaryMs > 0 ? Math.min(100, Math.round((primaryMs / 800) * 100)) : 0}%` }}
             />
           </div>
+
+          {isLiveKit && (
+            <p className="mt-2 text-xs text-gray-500">
+              Total E2E:{' '}
+              <span className="font-mono text-gray-400">
+                {e2eMs > 0 ? `${e2eMs} ms` : '—'}
+              </span>{' '}
+              (includes EOU wait)
+            </p>
+          )}
         </div>
       </div>
 
       <div className="grid grid-cols-3 gap-3 rounded-xl border border-gray-800 bg-gray-950/60 p-3.5 text-center">
         <div>
-          <p className="text-[11px] text-gray-400">Avg E2E</p>
+          <p className="text-[11px] text-gray-400">{isLiveKit ? 'Avg LLM+TTS' : 'Avg E2E'}</p>
           <p
             className={`mt-0.5 font-mono text-sm font-bold ${
               summary.count === 0
                 ? 'text-gray-400'
-                : summary.avgE2e < 500
+                : summaryPrimaryMs < 500
                   ? 'text-emerald-300'
                   : 'text-red-300'
             }`}
           >
-            {summary.count > 0 ? `${summary.avgE2e} ms` : '—'}
+            {summary.count > 0 ? `${summaryPrimaryMs} ms` : '—'}
           </p>
         </div>
         <div>

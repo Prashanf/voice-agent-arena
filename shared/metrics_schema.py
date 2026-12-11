@@ -21,9 +21,11 @@ class TurnMetrics(BaseModel):
     stt_ttfb_ms: float = 0.0
     stt_final_ms: float = 0.0
     turn_detection_ms: float = 0.0
+    eou_wait_ms: Optional[float] = None
     llm_ttft_ms: float = 0.0
     llm_total_ms: float = 0.0
     tts_ttfb_ms: float = 0.0
+    llm_plus_tts_ms: Optional[float] = None
     end_to_end_ms: float = 0.0
     interruption_ms: Optional[float] = None
 

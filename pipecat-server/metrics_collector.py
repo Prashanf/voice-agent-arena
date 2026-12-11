@@ -152,6 +152,7 @@ class PipecatTurnTracker:
             llm_ttft_ms=round(max(0.0, self._llm_ttft_ms), 1),
             llm_total_ms=round(max(0.0, self._llm_total_ms), 1),
             tts_ttfb_ms=round(max(0.0, self._tts_ttfb_ms), 1),
+            llm_plus_tts_ms=round(max(0.0, self._llm_ttft_ms) + max(0.0, self._tts_ttfb_ms), 1),
             end_to_end_ms=round(max(0.0, e2e_ms), 1),
             interruption_ms=round(self._interruption_ms, 1) if self._interruption_ms is not None else None,
             user_text=self._user_text.strip(),

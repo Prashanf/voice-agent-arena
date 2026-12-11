@@ -196,6 +196,7 @@ def test_pipecat_metrics_collector_turn_flow():
     assert data["turn_detection_ms"] == 12.1
     assert data["llm_ttft_ms"] == 110.0
     assert data["tts_ttfb_ms"] == 70.0
+    assert data["llm_plus_tts_ms"] == 180.0
     assert data["end_to_end_ms"] >= 0
 
     turn2 = turn_events[1]["data"]
@@ -236,8 +237,10 @@ def test_livekit_metrics_collector_turn_flow():
     assert t["framework"] == "livekit"
     assert t["eagerness"] == 2
     assert t["turn_detection_ms"] == 180.0
+    assert t["eou_wait_ms"] == 180.0
     assert t["llm_ttft_ms"] == 120.0
     assert t["tts_ttfb_ms"] == 80.0
+    assert t["llm_plus_tts_ms"] == 200.0
     assert t["end_to_end_ms"] == 380.0
     assert t["user_text"] == "How are you?"
     assert t["assistant_text"] == "I am doing great, thanks!"
