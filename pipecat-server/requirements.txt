@@ -1,4 +1,4 @@
-pipecat-ai[groq,deepgram,silero,daily,webrtc]
+pipecat-ai[groq,deepgram,silero,daily,webrtc,piper]
 fastapi
 uvicorn
 python-dotenv

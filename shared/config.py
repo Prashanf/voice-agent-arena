@@ -34,7 +34,15 @@ def configure_ssl() -> None:
 # Provider & Model Defaults
 DEFAULT_STT_MODEL = os.getenv("DEEPGRAM_STT_MODEL", "nova-3")
 DEFAULT_LLM_MODEL = os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b")
+DEFAULT_TTS_PROVIDER = os.getenv("TTS_PROVIDER", "piper")
+DEFAULT_PIPER_VOICE = os.getenv("PIPER_VOICE", "en_US-lessac-medium")
 DEFAULT_TTS_MODEL = os.getenv("DEEPGRAM_TTS_MODEL", "aura-asteria-en")
+
+TTS_PROVIDER_MODELS: dict[str, str] = {
+    "piper": DEFAULT_PIPER_VOICE,
+    "deepgram-aura": "aura-asteria-en",
+    "deepgram-flux": "flux-haley-en",
+}
 
 SYSTEM_PROMPT = (
     "You are a helpful voice assistant. Keep responses concise — under 2 sentences. "
@@ -84,6 +92,21 @@ def get_livekit_endpointing_delays(eagerness: int) -> tuple[float, float]:
     """Return (min_endpointing_delay, max_endpointing_delay) for LiveKit."""
     min_delay = LIVEKIT_MIN_DELAY_MAP[clamp_eagerness(eagerness)]
     return min_delay, round(min_delay + 0.5, 2)
+
+
+def normalize_tts_choice(choice: str | None = None) -> tuple[str, str]:
+    """Return (provider_key, model_id) for 'piper', 'deepgram-aura', or 'deepgram-flux'."""
+    raw = (choice or DEFAULT_TTS_PROVIDER).strip().lower()
+    if raw in TTS_PROVIDER_MODELS:
+        return raw, TTS_PROVIDER_MODELS[raw]
+    if raw.startswith("flux-"):
+        return "deepgram-flux", raw
+    if raw.startswith("aura-"):
+        return "deepgram-aura", raw
+    if "_" in raw and "-" in raw:
+        # e.g. en_US-lessac-medium
+        return "piper", choice.strip()  # type: ignore[union-attr]
+    return "piper", DEFAULT_PIPER_VOICE
 
 
 def resolve_groq_model(preferred: str | None = None) -> str:

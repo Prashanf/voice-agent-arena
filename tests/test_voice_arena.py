@@ -16,11 +16,14 @@ if str(REPO_ROOT) not in sys.path:
 
 from shared.config import (  # noqa: E402
     DEFAULT_LLM_MODEL,
+    DEFAULT_PIPER_VOICE,
     DEFAULT_STT_MODEL,
     DEFAULT_TTS_MODEL,
+    DEFAULT_TTS_PROVIDER,
     clamp_eagerness,
     get_livekit_endpointing_delays,
     get_pipecat_stop_secs,
+    normalize_tts_choice,
 )
 from shared.metrics_schema import MetricsEnvelope, TurnMetrics  # noqa: E402
 
@@ -42,7 +45,13 @@ def _load_module(name: str, file_path: Path):
 def test_shared_config_eagerness_mappings():
     assert DEFAULT_STT_MODEL == "nova-3"
     assert DEFAULT_LLM_MODEL == "qwen/qwen3.8-27b"
+    assert DEFAULT_TTS_PROVIDER == "piper"
+    assert DEFAULT_PIPER_VOICE == "en_US-lessac-medium"
     assert DEFAULT_TTS_MODEL == "aura-asteria-en"
+
+    assert normalize_tts_choice("piper") == ("piper", "en_US-lessac-medium")
+    assert normalize_tts_choice("deepgram-aura") == ("deepgram-aura", "aura-asteria-en")
+    assert normalize_tts_choice("deepgram-flux") == ("deepgram-flux", "flux-haley-en")
 
     assert clamp_eagerness(0) == 1
     assert clamp_eagerness(99) == 5
@@ -254,6 +263,10 @@ def test_pipecat_server_endpoints():
     assert eag.status_code == 200
     assert eag.json() == {"eagerness": 5, "stop_secs": 0.1}
 
+    tts_res = client.post("/tts", json={"tts_provider": "deepgram-aura"})
+    assert tts_res.status_code == 200
+    assert tts_res.json() == {"tts_provider": "deepgram-aura", "tts_model": "aura-asteria-en"}
+
     with client.websocket_connect("/ws/metrics") as ws:
         msg = ws.receive_json()
         assert msg["event"] == "status"
@@ -263,15 +276,28 @@ def test_pipecat_server_endpoints():
 def test_tts_service_selection():
     from pipecat.services.deepgram.flux.tts import DeepgramFluxTTSService
     from pipecat.services.deepgram.tts import DeepgramTTSService
+    from pipecat.services.piper.tts import PiperTTSService
     from livekit.plugins import deepgram
 
     pipecat_bot = _load_module("pipecat_bot_tts", REPO_ROOT / "pipecat-server" / "bot.py")
     lk_agent = _load_module("lk_agent_tts", REPO_ROOT / "livekit-server" / "agent.py")
+    lk_piper = _load_module("lk_piper_tts", REPO_ROOT / "livekit-server" / "local_piper_tts.py")
 
-    assert isinstance(pipecat_bot.build_tts_service("test-key", "aura-asteria-en"), DeepgramTTSService)
-    assert isinstance(pipecat_bot.build_tts_service("test-key", "flux-haley-en"), DeepgramFluxTTSService)
-    assert isinstance(lk_agent.build_tts_service("aura-asteria-en"), deepgram.TTS)
-    assert isinstance(lk_agent.build_tts_service("flux-haley-en"), deepgram.TTSv2)
+    assert isinstance(pipecat_bot.build_tts_service("test-key", "piper"), PiperTTSService)
+    assert isinstance(pipecat_bot.build_tts_service("test-key", "deepgram-aura"), DeepgramTTSService)
+    assert isinstance(pipecat_bot.build_tts_service("test-key", "deepgram-flux"), DeepgramFluxTTSService)
+
+    lk_p = lk_agent.build_tts_service("piper")
+    assert isinstance(lk_p, lk_piper.PiperLiveKitTTS)
+    assert isinstance(lk_agent.build_tts_service("deepgram-aura"), deepgram.TTS)
+    assert isinstance(lk_agent.build_tts_service("deepgram-flux"), deepgram.TTSv2)
+
+    async def synth_check() -> list[bytes]:
+        async with lk_p.synthesize("Hello world") as stream:
+            return [ev.frame.data.tobytes() async for ev in stream]
+
+    pcm_chunks = asyncio.run(synth_check())
+    assert sum(len(c) for c in pcm_chunks) > 0
 
 
 def test_livekit_server_endpoints(monkeypatch):
@@ -288,6 +314,10 @@ def test_livekit_server_endpoints(monkeypatch):
     eag = client.post("/eagerness", json={"eagerness": 5})
     assert eag.status_code == 200
     assert eag.json()["min_endpointing_delay"] == 0.1
+
+    tts_res = client.post("/tts", json={"tts_provider": "piper"})
+    assert tts_res.status_code == 200
+    assert tts_res.json() == {"tts_provider": "piper", "tts_model": "en_US-lessac-medium"}
 
     monkeypatch.setenv("LIVEKIT_URL", "wss://example.livekit.cloud")
     monkeypatch.setenv("LIVEKIT_API_KEY", "devkey")

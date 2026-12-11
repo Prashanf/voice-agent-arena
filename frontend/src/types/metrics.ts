@@ -1,5 +1,7 @@
 export type Framework = 'pipecat' | 'livekit';
 
+export type TtsProvider = 'piper' | 'deepgram-aura' | 'deepgram-flux';
+
 export type ConnectionState =
   | 'disconnected'
   | 'connecting'

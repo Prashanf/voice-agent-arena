@@ -16,11 +16,12 @@ if str(REPO_ROOT) not in sys.path:
 
 from shared.config import (  # noqa: E402
     DEFAULT_STT_MODEL,
-    DEFAULT_TTS_MODEL,
+    DEFAULT_TTS_PROVIDER,
     SYSTEM_PROMPT,
     clamp_eagerness,
     configure_ssl,
     get_pipecat_stop_secs,
+    normalize_tts_choice,
     resolve_groq_model,
 )
 
@@ -44,6 +45,7 @@ from pipecat.services.deepgram.flux.tts_base import DeepgramFluxTTSSettings  # n
 from pipecat.services.deepgram.stt import DeepgramSTTService, DeepgramSTTSettings  # noqa: E402
 from pipecat.services.deepgram.tts import DeepgramTTSService, DeepgramTTSSettings  # noqa: E402
 from pipecat.services.groq.llm import GroqLLMService, GroqLLMSettings  # noqa: E402
+from pipecat.services.piper.tts import PiperTTSService, PiperTTSSettings  # noqa: E402
 from pipecat.transports.base_transport import BaseTransport, TransportParams  # noqa: E402
 from pipecat.turns.user_start import VADUserTurnStartStrategy  # noqa: E402
 from pipecat.turns.user_stop import TurnAnalyzerUserTurnStopStrategy  # noqa: E402
@@ -94,9 +96,12 @@ async def update_task_eagerness(task: PipelineTask, eagerness: int) -> float:
     return stop_secs
 
 
-def build_tts_service(api_key: str, model: str = DEFAULT_TTS_MODEL):
-    """Build Deepgram WebSocket TTS service (Aura /v1/speak or Flux /v2/speak)."""
-    if model.startswith("flux-"):
+def build_tts_service(api_key: str, tts_choice: str = DEFAULT_TTS_PROVIDER):
+    """Build Pipecat TTS service for Piper (local), Deepgram Aura, or Deepgram Flux."""
+    provider, model = normalize_tts_choice(tts_choice)
+    if provider == "piper":
+        return PiperTTSService(settings=PiperTTSSettings(voice=model))
+    if provider == "deepgram-flux":
         return DeepgramFluxTTSService(
             api_key=api_key,
             sample_rate=24000,
@@ -112,6 +117,7 @@ def build_tts_service(api_key: str, model: str = DEFAULT_TTS_MODEL):
 async def create_pipecat_bot(
     transport_config: dict[str, Any],
     eagerness: int = 3,
+    tts_provider: str = DEFAULT_TTS_PROVIDER,
     emit_event: Optional[EventCallback] = None,
     on_task_created: Optional[Callable[[PipelineTask], None]] = None,
     on_tracker_created: Optional[Callable[[PipecatTurnTracker], None]] = None,
@@ -120,6 +126,7 @@ async def create_pipecat_bot(
     eagerness = clamp_eagerness(eagerness)
     stop_secs = get_pipecat_stop_secs(eagerness)
     llm_model = resolve_groq_model()
+    provider_key, tts_model = normalize_tts_choice(tts_provider)
 
     deepgram_key = os.getenv("DEEPGRAM_API_KEY", "")
     groq_key = os.getenv("GROQ_API_KEY", "")
@@ -149,7 +156,7 @@ async def create_pipecat_bot(
         settings=GroqLLMSettings(**llm_kwargs),
     )
 
-    tts = build_tts_service(api_key=deepgram_key, model=DEFAULT_TTS_MODEL)
+    tts = build_tts_service(api_key=deepgram_key, tts_choice=tts_provider)
 
     context = LLMContext([{"role": "system", "content": SYSTEM_PROMPT}])
     vad_analyzer = SileroVADAnalyzer(params=VADParams(stop_secs=stop_secs))
@@ -170,7 +177,7 @@ async def create_pipecat_bot(
         callback=emit_event,
         eagerness=eagerness,
         llm_model=llm_model,
-        tts_model=DEFAULT_TTS_MODEL,
+        tts_model=f"{provider_key}:{tts_model}",
     )
     if on_tracker_created is not None:
         on_tracker_created(tracker)
@@ -207,7 +214,14 @@ async def create_pipecat_bot(
 
     @transport.event_handler("on_client_connected")
     async def on_client_connected(_transport: Any, _client: Any) -> None:
-        logger.info("Client connected to Pipecat (%s, llm=%s, stop_secs=%s)", transport_config.get("mode"), llm_model, stop_secs)
+        logger.info(
+            "Client connected to Pipecat (%s, llm=%s, tts=%s:%s, stop_secs=%s)",
+            transport_config.get("mode"),
+            llm_model,
+            provider_key,
+            tts_model,
+            stop_secs,
+        )
         if emit_event is not None:
             await emit_event({
                 "event": "status",
@@ -215,7 +229,8 @@ async def create_pipecat_bot(
                     "status": "connected",
                     "framework": "pipecat",
                     "llm_model": llm_model,
-                    "tts_model": DEFAULT_TTS_MODEL,
+                    "tts_provider": provider_key,
+                    "tts_model": tts_model,
                     "eagerness": eagerness,
                     "stop_secs": stop_secs,
                 },

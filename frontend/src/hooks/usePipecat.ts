@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Daily, { DailyCall } from '@daily-co/daily-js';
-import type { ConnectionState, MetricsWsEnvelope, TranscriptMessage, TurnMetrics } from '../types/metrics';
+import type { ConnectionState, MetricsWsEnvelope, TranscriptMessage, TtsProvider, TurnMetrics } from '../types/metrics';
 
 const PIPECAT_HTTP = import.meta.env.VITE_PIPECAT_URL || 'http://localhost:8001';
 const PIPECAT_WS = PIPECAT_HTTP.replace(/^http/, 'ws');
 
 interface UsePipecatOptions {
   eagerness: number;
+  ttsProvider: TtsProvider;
   onTurnMetrics?: (metrics: TurnMetrics) => void;
   onTranscript?: (msg: TranscriptMessage) => void;
   onInterruption?: (ms: number) => void;
 }
 
-export function usePipecat({ eagerness, onTurnMetrics, onTranscript, onInterruption }: UsePipecatOptions) {
+export function usePipecat({ eagerness, ttsProvider, onTurnMetrics, onTranscript, onInterruption }: UsePipecatOptions) {
   const [status, setStatus] = useState<ConnectionState>('disconnected');
   const [isMuted, setIsMuted] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -136,7 +137,8 @@ export function usePipecat({ eagerness, onTurnMetrics, onTranscript, onInterrupt
     }
   }, []);
 
-  const connect = useCallback(async () => {
+  const connect = useCallback(async (overrideTts?: TtsProvider) => {
+    const activeTts = overrideTts || ttsProvider;
     setError(null);
     setStatus('connecting');
     connectWebSocket();
@@ -145,7 +147,7 @@ export function usePipecat({ eagerness, onTurnMetrics, onTranscript, onInterrupt
       const startRes = await fetch(`${PIPECAT_HTTP}/start`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ eagerness }),
+        body: JSON.stringify({ eagerness, tts_provider: activeTts }),
       });
       if (!startRes.ok) {
         const msg = await startRes.text();
@@ -240,6 +242,7 @@ export function usePipecat({ eagerness, onTurnMetrics, onTranscript, onInterrupt
           sdp: offer.sdp,
           type: offer.type,
           eagerness,
+          tts_provider: activeTts,
         }),
       });
       if (!offerRes.ok) {
@@ -275,7 +278,7 @@ export function usePipecat({ eagerness, onTurnMetrics, onTranscript, onInterrupt
       setError(msg);
       setStatus('error');
     }
-  }, [connectWebSocket, disconnect, eagerness]);
+  }, [connectWebSocket, disconnect, eagerness, ttsProvider]);
 
   const toggleMute = useCallback(() => {
     const nextMuted = !isMuted;
@@ -302,6 +305,18 @@ export function usePipecat({ eagerness, onTurnMetrics, onTranscript, onInterrupt
     }
   }, []);
 
+  const updateTtsProvider = useCallback(async (nextTts: TtsProvider) => {
+    try {
+      await fetch(`${PIPECAT_HTTP}/tts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tts_provider: nextTts }),
+      });
+    } catch {
+      // Ignore if server offline
+    }
+  }, []);
+
   useEffect(() => {
     return () => {
       void disconnect();
@@ -317,5 +332,6 @@ export function usePipecat({ eagerness, onTurnMetrics, onTranscript, onInterrupt
     disconnect,
     toggleMute,
     updateEagerness,
+    updateTtsProvider,
   };
 }

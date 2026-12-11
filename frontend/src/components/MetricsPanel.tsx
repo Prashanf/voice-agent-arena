@@ -1,8 +1,10 @@
-import type { Framework, TurnMetrics } from '../types/metrics';
+import type { Framework, TtsProvider, TurnMetrics } from '../types/metrics';
 import type { FrameworkSummary } from '../hooks/useMetrics';
+import { TTS_LABELS } from './TtsSelector';
 
 interface MetricsPanelProps {
   framework: Framework;
+  ttsProvider: TtsProvider;
   latestTurn: TurnMetrics | null;
   liveStages: Record<string, number>;
   summary: FrameworkSummary;
@@ -57,6 +59,7 @@ function getStageTone(valueMs: number, isE2e = false): {
 
 export function MetricsPanel({
   framework,
+  ttsProvider,
   latestTurn,
   liveStages,
   summary,
@@ -100,7 +103,8 @@ export function MetricsPanel({
               Real-Time Pipeline Metrics
             </h2>
             <p className="text-xs text-gray-400">
-              {framework === 'pipecat' ? 'Pipecat' : 'LiveKit'} · {turnDetectorLabel}
+              {framework === 'pipecat' ? 'Pipecat' : 'LiveKit'} · {turnDetectorLabel} · TTS:{' '}
+              <span className="text-gray-300">{latestTurn?.model_tts || TTS_LABELS[ttsProvider].name}</span>
             </p>
           </div>
           <span className="rounded-full border border-gray-700 bg-gray-800 px-2.5 py-1 text-xs font-medium text-gray-200">

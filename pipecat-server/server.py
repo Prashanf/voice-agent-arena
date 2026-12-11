@@ -21,10 +21,11 @@ if str(REPO_ROOT) not in sys.path:
 
 from shared.config import (  # noqa: E402
     DEFAULT_STT_MODEL,
-    DEFAULT_TTS_MODEL,
+    DEFAULT_TTS_PROVIDER,
     clamp_eagerness,
     configure_ssl,
     get_pipecat_stop_secs,
+    normalize_tts_choice,
     resolve_groq_model,
 )
 
@@ -78,10 +79,15 @@ app.add_middleware(
 class StartRequest(BaseModel):
     eagerness: int = 3
     transport: Optional[str] = None
+    tts_provider: Optional[str] = None
 
 
 class EagernessRequest(BaseModel):
     eagerness: int
+
+
+class TtsRequest(BaseModel):
+    tts_provider: str
 
 
 class OfferRequest(BaseModel):
@@ -90,6 +96,7 @@ class OfferRequest(BaseModel):
     pc_id: Optional[str] = None
     restart_pc: Optional[bool] = None
     eagerness: Optional[int] = None
+    tts_provider: Optional[str] = None
 
 
 class PatchOfferCandidate(BaseModel):
@@ -108,6 +115,7 @@ class PipecatSessionManager:
 
     def __init__(self) -> None:
         self.eagerness: int = 3
+        self.tts_provider: str = normalize_tts_choice(DEFAULT_TTS_PROVIDER)[0]
         self.active_tasks: dict[str, PipelineTask] = {}
         self.active_trackers: dict[str, PipecatTurnTracker] = {}
         self.bot_futures: dict[str, asyncio.Task[None]] = {}
@@ -181,7 +189,12 @@ async def _create_daily_room(api_key: str) -> tuple[str, str]:
     return room_url, token_data["token"]
 
 
-def _launch_bot_task(session_id: str, transport_config: dict[str, Any], eagerness: int) -> None:
+def _launch_bot_task(
+    session_id: str,
+    transport_config: dict[str, Any],
+    eagerness: int,
+    tts_provider: str,
+) -> None:
     def on_task(task: PipelineTask) -> None:
         manager.active_tasks[session_id] = task
 
@@ -193,6 +206,7 @@ def _launch_bot_task(session_id: str, transport_config: dict[str, Any], eagernes
             await create_pipecat_bot(
                 transport_config=transport_config,
                 eagerness=eagerness,
+                tts_provider=tts_provider,
                 emit_event=manager.broadcast,
                 on_task_created=on_task,
                 on_tracker_created=on_tracker,
@@ -212,13 +226,15 @@ def _launch_bot_task(session_id: str, transport_config: dict[str, Any], eagernes
 
 @app.get("/health")
 async def health() -> dict[str, Any]:
+    tts_provider, tts_model = normalize_tts_choice(manager.tts_provider)
     return {
         "status": "ok",
         "framework": "pipecat",
         "transport": os.getenv("PIPECAT_TRANSPORT", "smallwebrtc"),
         "stt_model": DEFAULT_STT_MODEL,
         "llm_model": resolve_groq_model(),
-        "tts_model": DEFAULT_TTS_MODEL,
+        "tts_provider": tts_provider,
+        "tts_model": tts_model,
         "eagerness": manager.eagerness,
         "active_sessions": len(manager.active_tasks),
     }
@@ -228,6 +244,9 @@ async def health() -> dict[str, Any]:
 async def start_bot(payload: Optional[StartRequest] = None, eagerness: int = 3) -> dict[str, Any]:
     req_eagerness = payload.eagerness if payload else eagerness
     manager.eagerness = clamp_eagerness(req_eagerness)
+    if payload and payload.tts_provider:
+        manager.tts_provider = normalize_tts_choice(payload.tts_provider)[0]
+    tts_provider, tts_model = normalize_tts_choice(manager.tts_provider)
     requested_transport = (payload.transport if payload and payload.transport else os.getenv("PIPECAT_TRANSPORT", "smallwebrtc")).lower()
 
     if requested_transport == "daily":
@@ -237,13 +256,15 @@ async def start_bot(payload: Optional[StartRequest] = None, eagerness: int = 3) 
         await manager.stop_all()
         room_url, token = await _create_daily_room(daily_key)
         session_id = str(uuid.uuid4())
-        _launch_bot_task(session_id, {"mode": "daily", "room_url": room_url, "token": token}, manager.eagerness)
+        _launch_bot_task(session_id, {"mode": "daily", "room_url": room_url, "token": token}, manager.eagerness, tts_provider)
         return {
             "transport": "daily",
             "session_id": session_id,
             "room_url": room_url,
             "token": token,
             "eagerness": manager.eagerness,
+            "tts_provider": tts_provider,
+            "tts_model": tts_model,
             "stop_secs": get_pipecat_stop_secs(manager.eagerness),
         }
 
@@ -253,6 +274,8 @@ async def start_bot(payload: Optional[StartRequest] = None, eagerness: int = 3) 
         "transport": "smallwebrtc",
         "offer_url": "/offer",
         "eagerness": manager.eagerness,
+        "tts_provider": tts_provider,
+        "tts_model": tts_model,
         "stop_secs": get_pipecat_stop_secs(manager.eagerness),
     }
 
@@ -261,6 +284,8 @@ async def start_bot(payload: Optional[StartRequest] = None, eagerness: int = 3) 
 async def webrtc_offer(payload: OfferRequest) -> dict[str, Any]:
     if payload.eagerness is not None:
         manager.eagerness = clamp_eagerness(payload.eagerness)
+    if payload.tts_provider is not None:
+        manager.tts_provider = normalize_tts_choice(payload.tts_provider)[0]
 
     async def on_webrtc_connection(webrtc_connection: Any) -> None:
         session_id = getattr(webrtc_connection, "pc_id", None) or str(uuid.uuid4())
@@ -268,6 +293,7 @@ async def webrtc_offer(payload: OfferRequest) -> dict[str, Any]:
             session_id,
             {"mode": "smallwebrtc", "webrtc_connection": webrtc_connection},
             manager.eagerness,
+            manager.tts_provider,
         )
 
     answer = await manager.webrtc_handler.handle_web_request(
@@ -312,6 +338,22 @@ async def stop_bot() -> dict[str, Any]:
 async def update_eagerness(payload: Optional[EagernessRequest] = None, eagerness: Optional[int] = None) -> dict[str, Any]:
     val = payload.eagerness if payload is not None else (eagerness if eagerness is not None else 3)
     return await manager.set_eagerness(val)
+
+
+@app.post("/tts")
+async def update_tts(payload: TtsRequest) -> dict[str, Any]:
+    provider, model = normalize_tts_choice(payload.tts_provider)
+    manager.tts_provider = provider
+    await manager.broadcast({
+        "event": "status",
+        "data": {
+            "status": "config_updated",
+            "framework": "pipecat",
+            "tts_provider": provider,
+            "tts_model": model,
+        },
+    })
+    return {"tts_provider": provider, "tts_model": model}
 
 
 @app.websocket("/ws/metrics")

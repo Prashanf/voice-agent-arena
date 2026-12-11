@@ -14,12 +14,14 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from shared.config import (  # noqa: E402
+    DEFAULT_PIPER_VOICE,
     DEFAULT_STT_MODEL,
-    DEFAULT_TTS_MODEL,
+    DEFAULT_TTS_PROVIDER,
     SYSTEM_PROMPT,
     clamp_eagerness,
     configure_ssl,
     get_livekit_endpointing_delays,
+    normalize_tts_choice,
     resolve_groq_model,
 )
 
@@ -29,6 +31,7 @@ from livekit.agents import Agent, AgentSession, JobContext, JobProcess, WorkerOp
 from livekit.plugins import deepgram, groq, silero  # noqa: E402
 
 from metrics_collector import LiveKitMetricsCollector  # noqa: E402
+from local_piper_tts import PiperLiveKitTTS, load_piper_voice  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
 logger = logging.getLogger("livekit-agent")
@@ -36,22 +39,30 @@ logger = logging.getLogger("livekit-agent")
 
 def prewarm(proc: JobProcess) -> None:
     proc.userdata["vad"] = silero.VAD.load()
+    load_piper_voice(DEFAULT_PIPER_VOICE)
 
 
-def _parse_eagerness(room_metadata: str | None) -> int:
+def _parse_room_config(room_metadata: str | None) -> tuple[int, str]:
+    eagerness = clamp_eagerness(int(os.getenv("EAGERNESS", "3")))
+    tts_provider = DEFAULT_TTS_PROVIDER
     if room_metadata:
         try:
             parsed = json.loads(room_metadata)
             if "eagerness" in parsed:
-                return clamp_eagerness(int(parsed["eagerness"]))
+                eagerness = clamp_eagerness(int(parsed["eagerness"]))
+            if "tts_provider" in parsed and parsed["tts_provider"]:
+                tts_provider = str(parsed["tts_provider"])
         except Exception:
             pass
-    return clamp_eagerness(int(os.getenv("EAGERNESS", "3")))
+    return eagerness, tts_provider
 
 
-def build_tts_service(model: str = DEFAULT_TTS_MODEL):
-    """Build Deepgram TTS service (Aura /v1/speak WebSocket or Flux /v2/speak)."""
-    if model.startswith("flux-"):
+def build_tts_service(tts_choice: str = DEFAULT_TTS_PROVIDER):
+    """Build LiveKit TTS service for Piper (local), Deepgram Aura, or Deepgram Flux."""
+    provider, model = normalize_tts_choice(tts_choice)
+    if provider == "piper":
+        return PiperLiveKitTTS(voice_id=model)
+    if provider == "deepgram-flux":
         return deepgram.TTSv2(model=model, sample_rate=24000)
     return deepgram.TTS(model=model, sample_rate=24000)
 
@@ -59,7 +70,8 @@ def build_tts_service(model: str = DEFAULT_TTS_MODEL):
 async def entrypoint(ctx: JobContext) -> None:
     await ctx.connect()
 
-    eagerness = _parse_eagerness(getattr(ctx.room, "metadata", None))
+    eagerness, tts_choice = _parse_room_config(getattr(ctx.room, "metadata", None))
+    tts_provider, tts_model = normalize_tts_choice(tts_choice)
     min_delay, max_delay = get_livekit_endpointing_delays(eagerness)
     llm_model = resolve_groq_model()
 
@@ -77,7 +89,7 @@ async def entrypoint(ctx: JobContext) -> None:
             interim_results=True,
         ),
         llm=groq.LLM(**llm_kwargs),
-        tts=build_tts_service(DEFAULT_TTS_MODEL),
+        tts=build_tts_service(tts_provider),
         vad=ctx.proc.userdata.get("vad") or silero.VAD.load(),
         min_endpointing_delay=min_delay,
         max_endpointing_delay=max_delay,
@@ -88,7 +100,7 @@ async def entrypoint(ctx: JobContext) -> None:
         room=ctx.room,
         eagerness=eagerness,
         llm_model=llm_model,
-        tts_model=DEFAULT_TTS_MODEL,
+        tts_model=f"{tts_provider}:{tts_model}",
     )
 
     @session.on("metrics_collected")
@@ -141,6 +153,12 @@ async def entrypoint(ctx: JobContext) -> None:
         except Exception:
             pass
 
+    @session.on("close")
+    def on_session_close(_ev: Any) -> None:
+        import asyncio
+
+        asyncio.create_task(collector.close())
+
     agent = Agent(instructions=SYSTEM_PROMPT)
     await session.start(agent=agent, room=ctx.room)
     collector.emit_async(
@@ -149,7 +167,8 @@ async def entrypoint(ctx: JobContext) -> None:
             "status": "connected",
             "framework": "livekit",
             "llm_model": llm_model,
-            "tts_model": DEFAULT_TTS_MODEL,
+            "tts_provider": tts_provider,
+            "tts_model": tts_model,
             "eagerness": eagerness,
         },
     )

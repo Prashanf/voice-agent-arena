@@ -1,5 +1,6 @@
 livekit-agents[groq,deepgram,silero]
 livekit
+piper-tts
 python-dotenv
 fastapi
 uvicorn

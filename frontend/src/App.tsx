@@ -3,15 +3,17 @@ import { EagernessSlider } from './components/EagernessSlider';
 import { FrameworkToggle } from './components/FrameworkToggle';
 import { MetricsHistory } from './components/MetricsHistory';
 import { MetricsPanel } from './components/MetricsPanel';
+import { TtsSelector } from './components/TtsSelector';
 import { VoiceAgent } from './components/VoiceAgent';
 import { useLiveKit } from './hooks/useLiveKit';
 import { useMetrics } from './hooks/useMetrics';
 import { usePipecat } from './hooks/usePipecat';
-import type { Framework, TranscriptMessage } from './types/metrics';
+import type { Framework, TranscriptMessage, TtsProvider } from './types/metrics';
 
 export function App() {
   const [framework, setFramework] = useState<Framework>('pipecat');
   const [eagerness, setEagerness] = useState<number>(3);
+  const [ttsProvider, setTtsProvider] = useState<TtsProvider>('piper');
   const [transcript, setTranscript] = useState<TranscriptMessage[]>([]);
 
   const {
@@ -51,6 +53,7 @@ export function App() {
 
   const pipecat = usePipecat({
     eagerness,
+    ttsProvider,
     onTurnMetrics: recordTurn,
     onTranscript: handleTranscript,
     onInterruption: (ms) => recordInterruption('pipecat', ms),
@@ -58,6 +61,7 @@ export function App() {
 
   const livekit = useLiveKit({
     eagerness,
+    ttsProvider,
     onTurnMetrics: recordTurn,
     onTranscript: handleTranscript,
     onInterruption: (ms) => recordInterruption('livekit', ms),
@@ -86,6 +90,23 @@ export function App() {
     [livekit, pipecat],
   );
 
+  const handleTtsChange = useCallback(
+    async (next: TtsProvider) => {
+      if (next === ttsProvider) return;
+      const wasActive =
+        activeClient.status !== 'disconnected' && activeClient.status !== 'error';
+      setTtsProvider(next);
+      void pipecat.updateTtsProvider(next);
+      void livekit.updateTtsProvider(next);
+
+      if (wasActive) {
+        await activeClient.disconnect();
+        await activeClient.connect(next);
+      }
+    },
+    [activeClient, livekit, pipecat, ttsProvider],
+  );
+
   return (
     <div data-framework={framework} className="min-h-screen bg-gray-950 text-gray-100">
       <header className="border-b border-gray-800 bg-gray-900/70 px-6 py-4">
@@ -95,12 +116,13 @@ export function App() {
               Voice Agent Framework Comparison
             </h1>
             <p className="text-xs text-gray-400">
-              Sub-500ms voice pipeline arena — Deepgram Nova-3 · Groq LLM · Deepgram Aura TTS
+              Sub-500ms voice pipeline arena — Deepgram Nova-3 · Groq LLM · Switchable TTS
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3">
             <FrameworkToggle value={framework} onChange={(next) => void handleSwitchFramework(next)} />
+            <TtsSelector value={ttsProvider} onChange={(next) => void handleTtsChange(next)} />
             <EagernessSlider
               value={eagerness}
               framework={framework}
@@ -114,6 +136,7 @@ export function App() {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <VoiceAgent
             framework={framework}
+            ttsProvider={ttsProvider}
             status={activeClient.status}
             isMuted={activeClient.isMuted}
             error={activeClient.error}
@@ -125,6 +148,7 @@ export function App() {
           />
           <MetricsPanel
             framework={framework}
+            ttsProvider={ttsProvider}
             latestTurn={latestTurn}
             liveStages={activeClient.liveStages}
             summary={activeSummary}

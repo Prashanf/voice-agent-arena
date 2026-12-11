@@ -1,9 +1,11 @@
-import type { ConnectionState, Framework, TranscriptMessage } from '../types/metrics';
+import type { ConnectionState, Framework, TranscriptMessage, TtsProvider } from '../types/metrics';
 import { StatusIndicator } from './StatusIndicator';
 import { TranscriptView } from './TranscriptView';
+import { TTS_LABELS } from './TtsSelector';
 
 interface VoiceAgentProps {
   framework: Framework;
+  ttsProvider: TtsProvider;
   status: ConnectionState;
   isMuted: boolean;
   error: string | null;
@@ -16,6 +18,7 @@ interface VoiceAgentProps {
 
 export function VoiceAgent({
   framework,
+  ttsProvider,
   status,
   isMuted,
   error,
@@ -43,7 +46,7 @@ export function VoiceAgent({
             Voice Session
           </h2>
           <p className="text-xs text-gray-400">
-            Deepgram Nova-3 STT → Groq LLM → Deepgram Aura TTS
+            Deepgram Nova-3 STT → Groq LLM → {TTS_LABELS[ttsProvider].name}
           </p>
         </div>
         <StatusIndicator status={status} framework={framework} isMuted={isMuted} />

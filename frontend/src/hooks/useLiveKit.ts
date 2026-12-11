@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Room, RoomEvent, Track, type RemoteTrack } from 'livekit-client';
-import type { ConnectionState, MetricsWsEnvelope, TranscriptMessage, TurnMetrics } from '../types/metrics';
+import type { ConnectionState, MetricsWsEnvelope, TranscriptMessage, TtsProvider, TurnMetrics } from '../types/metrics';
 
 const LIVEKIT_HTTP = import.meta.env.VITE_LIVEKIT_SERVER_URL || 'http://localhost:8002';
 const LIVEKIT_WS = LIVEKIT_HTTP.replace(/^http/, 'ws');
 
 interface UseLiveKitOptions {
   eagerness: number;
+  ttsProvider: TtsProvider;
   onTurnMetrics?: (metrics: TurnMetrics) => void;
   onTranscript?: (msg: TranscriptMessage) => void;
   onInterruption?: (ms: number) => void;
 }
 
-export function useLiveKit({ eagerness, onTurnMetrics, onTranscript, onInterruption }: UseLiveKitOptions) {
+export function useLiveKit({ eagerness, ttsProvider, onTurnMetrics, onTranscript, onInterruption }: UseLiveKitOptions) {
   const [status, setStatus] = useState<ConnectionState>('disconnected');
   const [isMuted, setIsMuted] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -124,7 +125,8 @@ export function useLiveKit({ eagerness, onTurnMetrics, onTranscript, onInterrupt
     setStatus('disconnected');
   }, []);
 
-  const connect = useCallback(async () => {
+  const connect = useCallback(async (overrideTts?: TtsProvider) => {
+    const activeTts = overrideTts || ttsProvider;
     setError(null);
     setStatus('connecting');
     seenTurnIdsRef.current.clear();
@@ -134,7 +136,7 @@ export function useLiveKit({ eagerness, onTurnMetrics, onTranscript, onInterrupt
       const res = await fetch(`${LIVEKIT_HTTP}/token`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ eagerness }),
+        body: JSON.stringify({ eagerness, tts_provider: activeTts }),
       });
 
       if (!res.ok) {
@@ -189,7 +191,7 @@ export function useLiveKit({ eagerness, onTurnMetrics, onTranscript, onInterrupt
       setError(msg);
       setStatus('error');
     }
-  }, [connectWebSocket, disconnect, eagerness, handleEnvelope]);
+  }, [connectWebSocket, disconnect, eagerness, handleEnvelope, ttsProvider]);
 
   const toggleMute = useCallback(() => {
     if (!roomRef.current) return;
@@ -224,6 +226,18 @@ export function useLiveKit({ eagerness, onTurnMetrics, onTranscript, onInterrupt
     }
   }, []);
 
+  const updateTtsProvider = useCallback(async (nextTts: TtsProvider) => {
+    try {
+      await fetch(`${LIVEKIT_HTTP}/tts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tts_provider: nextTts }),
+      });
+    } catch {
+      // Ignore if offline
+    }
+  }, []);
+
   useEffect(() => {
     return () => {
       void disconnect();
@@ -239,5 +253,6 @@ export function useLiveKit({ eagerness, onTurnMetrics, onTranscript, onInterrupt
     disconnect,
     toggleMute,
     updateEagerness,
+    updateTtsProvider,
   };
 }
